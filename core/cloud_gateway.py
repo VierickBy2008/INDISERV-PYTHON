@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import html as _html
 import http.client
 import http.server
@@ -174,14 +175,20 @@ class _ReusableLoopbackHTTPServer(http.server.HTTPServer):
 
     allow_reuse_address = True
 
-    def __init__(self, server_address: tuple[str, int], handler_cls: Any, oauth_state: dict, oauth_nonce: str):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_cls: Any,
+        oauth_state: dict,
+        oauth_expected_state: str = "",
+    ):
         self.oauth_state = oauth_state
-        self.oauth_nonce = oauth_nonce
+        self.oauth_expected_state = str(oauth_expected_state or "").strip()
         super().__init__(server_address, handler_cls)
 
 
 class _OAuthCallbackRequestHandler(http.server.BaseHTTPRequestHandler):
-    """Manejador HTTP loopback compatible con compilación C nativa (Cython) en Windows/Linux/macOS."""
+    """Manejador HTTP loopback estricto PKCE + state (rechaza Implicit Flow #access_token=)."""
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
@@ -191,27 +198,49 @@ class _OAuthCallbackRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:  # noqa: N802
         srv: Any = self.server
         state: dict = srv.oauth_state
-        nonce: str = srv.oauth_nonce
+        expected_state: str = srv.oauth_expected_state
 
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/favicon.ico":
             self._send_bytes(204, "text/plain", b"")
             return
-        if not parsed.path.startswith(OAUTH_CALLBACK_PATH):
+        if parsed.path != OAUTH_CALLBACK_PATH:
             self._send_bytes(404, "text/plain; charset=utf-8", b"Ruta no encontrada.")
             return
 
         qs = urllib.parse.parse_qs(parsed.query)
         code = (qs.get("code") or [""])[0].strip()
         acc = (qs.get("access_token") or [""])[0].strip()
+        incoming_state = (qs.get("oauth_state") or [""])[0].strip()
         err = (qs.get("error") or [""])[0].strip()
         err_desc = (qs.get("error_description") or [""])[0].strip()
+
+        # Bloquear Implicit Flow (?access_token=) y callbacks con state anti-CSRF alterado
+        if acc and not code:
+            body = CloudGateway._render_oauth_callback_html(
+                "Flujo OAuth bloqueado por seguridad",
+                "Solo se admite autorización PKCE (?code=). Cierre esta pestaña y reintente desde IndiServ.",
+                es_error=True,
+            )
+            self._send_bytes(403, "text/html; charset=utf-8", body)
+            return
+
+        if expected_state and incoming_state and not hmac.compare_digest(incoming_state, expected_state):
+            body = CloudGateway._render_oauth_callback_html(
+                "Solicitud OAuth rechazada (anti-CSRF)",
+                "El estado de verificación no coincide con la sesión activa.",
+                es_error=True,
+            )
+            self._send_bytes(403, "text/html; charset=utf-8", body)
+            return
 
         if err:
             state["error"] = err
@@ -223,10 +252,9 @@ class _OAuthCallbackRequestHandler(http.server.BaseHTTPRequestHandler):
                 es_error=True,
             )
             self._send_bytes(200, "text/html; charset=utf-8", body)
-        elif code or acc:
+        elif code:
             state["code"] = code
-            state["access_token"] = acc
-            state["refresh_token"] = (qs.get("refresh_token") or [""])[0].strip()
+            state["oauth_state"] = incoming_state
             state["done"] = True
             body = CloudGateway._render_oauth_callback_html(
                 "Autenticación recibida",
@@ -236,39 +264,15 @@ class _OAuthCallbackRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_bytes(200, "text/html; charset=utf-8", body)
         else:
             body = CloudGateway._render_oauth_callback_html(
-                "Sincronizando sesión…",
-                "Procesando credenciales seguras con IndiServ Analytica…",
-                es_error=False,
-                nonce=nonce,
+                "Código PKCE no recibido",
+                "El proveedor no devolvió un código PKCE válido. Cierre esta pestaña e intente nuevamente.",
+                es_error=True,
             )
-            self._send_bytes(200, "text/html; charset=utf-8", body)
+            self._send_bytes(400, "text/html; charset=utf-8", body)
 
     def do_POST(self) -> None:  # noqa: N802
-        srv: Any = self.server
-        state: dict = srv.oauth_state
-        nonce: str = srv.oauth_nonce
-
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path != f"{OAUTH_CALLBACK_PATH}/fragment":
-            self._send_bytes(404, "application/json", b'{"ok":false}')
-            return
-        if self.headers.get("X-OAuth-Nonce", "") != nonce:
-            self._send_bytes(403, "application/json", b'{"ok":false}')
-            return
-        try:
-            length = min(16384, max(0, int(self.headers.get("Content-Length", "0"))))
-            raw = self.rfile.read(length).decode("utf-8", errors="replace")
-            data = _json.loads(raw) if raw else {}
-        except Exception:
-            data = {}
-
-        state["access_token"] = str(data.get("access_token") or "").strip()
-        state["refresh_token"] = str(data.get("refresh_token") or "").strip()
-        state["code"] = str(data.get("code") or "").strip()
-        state["error"] = str(data.get("error") or "").strip()
-        state["error_description"] = str(data.get("error_description") or "").strip()
-        state["done"] = True
-        self._send_bytes(200, "application/json", b'{"ok":true}')
+        # Flujo Implicit por fragmento (#access_token=) deshabilitado por seguridad anti-CSRF
+        self._send_bytes(403, "application/json", b'{"ok":false,"error":"implicit_flow_disabled"}')
 
 
 class CloudGateway:
@@ -751,61 +755,12 @@ class CloudGateway:
         return f"{SUPABASE_URL.rstrip('/')}/auth/v1/authorize?{qs}"
 
     @staticmethod
-    def _render_oauth_callback_html(titulo: str, detalle: str, es_error: bool = False, nonce: str = "") -> bytes:
-        """Genera la página HTML dark-tech servida localmente al navegador tras el callback OAuth."""
+    def _render_oauth_callback_html(titulo: str, detalle: str, es_error: bool = False) -> bytes:
+        """Genera la página HTML estática (sin scripts inline) servida localmente tras el callback PKCE."""
         acento = "#ef4444" if es_error else "#10b981"
         simbolo = "✖" if es_error else "✔"
         t_safe = _html.escape(titulo)
         d_safe = _html.escape(detalle)
-        script_fragment = ""
-        if nonce:
-            script_fragment = f"""
-<script>
-(function() {{
-  var h = window.location.hash ? window.location.hash.substring(1) : "";
-  var st = document.getElementById("status-msg");
-  var ti = document.getElementById("status-title");
-  if (!h) {{
-    ti.textContent = "✖ No se recibieron credenciales OAuth";
-    ti.style.color = "#ef4444";
-    st.textContent = "Vuelva a IndiServ Analytica e intente iniciar sesión nuevamente.";
-    fetch("{OAUTH_CALLBACK_PATH}/fragment", {{
-      method: "POST",
-      headers: {{ "Content-Type": "application/json", "X-OAuth-Nonce": "{nonce}" }},
-      body: JSON.stringify({{ error: "missing_credentials", error_description: "El proveedor no devolvió código ni token de sesión." }})
-    }}).catch(function(){{}});
-    return;
-  }}
-  var p = new URLSearchParams(h);
-  var payload = {{
-    access_token: p.get("access_token") || "",
-    refresh_token: p.get("refresh_token") || "",
-    code: p.get("code") || "",
-    error: p.get("error") || "",
-    error_description: p.get("error_description") || ""
-  }};
-  fetch("{OAUTH_CALLBACK_PATH}/fragment", {{
-    method: "POST",
-    headers: {{ "Content-Type": "application/json", "X-OAuth-Nonce": "{nonce}" }},
-    body: JSON.stringify(payload)
-  }}).then(function() {{
-    if (payload.error) {{
-      ti.textContent = "✖ Autorización denegada";
-      ti.style.color = "#ef4444";
-      st.textContent = payload.error_description || payload.error;
-    }} else {{
-      ti.textContent = "✔ Autenticación completada";
-      ti.style.color = "#10b981";
-      st.textContent = "Sesión sincronizada con IndiServ Analytica. Ya puede cerrar esta pestaña.";
-      if (window.history && window.history.replaceState) {{
-        window.history.replaceState(null, "", window.location.pathname);
-      }}
-    }}
-  }}).catch(function() {{
-    st.textContent = "No se pudo contactar con la instancia local de IndiServ Analytica.";
-  }});
-}})();
-</script>"""
         doc = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -823,27 +778,27 @@ class CloudGateway:
 </head>
 <body>
   <div class="card">
-    <div class="brand">◈ INDISERV ANALYTICA · DESKTOP OAUTH</div>
+    <div class="brand">◈ INDISERV ANALYTICA · DESKTOP OAUTH PKCE</div>
     <h1 id="status-title">{simbolo} {t_safe}</h1>
     <p id="status-msg">{d_safe}</p>
   </div>
-  {script_fragment}
 </body>
 </html>"""
         return doc.encode("utf-8")
 
     @staticmethod
-    def iniciar_servidor_callback_oauth(preferred_port: int = OAUTH_DEFAULT_PORT) -> tuple[http.server.HTTPServer, str, dict]:
+    def iniciar_servidor_callback_oauth(
+        preferred_port: int = OAUTH_DEFAULT_PORT,
+        expected_state: str = "",
+    ) -> tuple[http.server.HTTPServer, str, dict]:
         """
         Levanta un servidor HTTP local temporal en 127.0.0.1 (prefiere puerto 54321;
-        si está ocupado, toma cualquier puerto libre del SO) listo para capturar el callback.
+        si está ocupado, toma cualquier puerto libre del SO) listo para capturar el callback PKCE.
         """
-        nonce = secrets.token_urlsafe(24)
         state: dict[str, Any] = {
             "done": False,
             "code": "",
-            "access_token": "",
-            "refresh_token": "",
+            "oauth_state": "",
             "error": "",
             "error_description": "",
         }
@@ -852,13 +807,19 @@ class CloudGateway:
         if preferred_port > 0:
             try:
                 httpd = _ReusableLoopbackHTTPServer(
-                    ("127.0.0.1", int(preferred_port)), _OAuthCallbackRequestHandler, state, nonce
+                    ("127.0.0.1", int(preferred_port)),
+                    _OAuthCallbackRequestHandler,
+                    state,
+                    expected_state,
                 )
             except OSError:
                 httpd = None
         if httpd is None:
             httpd = _ReusableLoopbackHTTPServer(
-                ("127.0.0.1", 0), _OAuthCallbackRequestHandler, state, nonce
+                ("127.0.0.1", 0),
+                _OAuthCallbackRequestHandler,
+                state,
+                expected_state,
             )
 
         httpd.timeout = 0.25
@@ -873,7 +834,7 @@ class CloudGateway:
         cancel_event: threading.Event | None = None,
         timeout_sec: float = 180.0,
     ) -> dict:
-        """Espera respuesta del navegador sin bloquear la GUI y cierra el servidor automáticamente."""
+        """Espera respuesta PKCE del navegador sin bloquear la GUI y cierra el servidor automáticamente."""
         deadline = time.monotonic() + max(5.0, float(timeout_sec))
         try:
             while not state.get("done"):
@@ -897,14 +858,13 @@ class CloudGateway:
                 "ok": False,
                 "error": state.get("error_description") or state.get("error") or "Autorización OAuth rechazada.",
             }
-        if state.get("code") or state.get("access_token"):
+        if state.get("code"):
             return {
                 "ok": True,
                 "code": state.get("code", ""),
-                "access_token": state.get("access_token", ""),
-                "refresh_token": state.get("refresh_token", ""),
+                "oauth_state": state.get("oauth_state", ""),
             }
-        return {"ok": False, "error": "No se recibió código ni token de autorización."}
+        return {"ok": False, "error": "No se recibió un código PKCE de autorización válido."}
 
     @staticmethod
     def intercambiar_codigo_oauth_pkce(auth_code: str, code_verifier: str) -> dict:
@@ -1001,41 +961,6 @@ class CloudGateway:
         }
 
     @staticmethod
-    def _rest_oauth_request(
-        path_and_query: str,
-        access_token: str,
-        method: str = "GET",
-        payload: dict | None = None,
-        prefer: str = "",
-    ) -> tuple[int, Any]:
-        """Ejecuta una llamada PostgREST/RPC autenticada con el JWT OAuth de Supabase y pinning SPKI."""
-        url = f"{SUPABASE_URL.rstrip('/')}{path_and_query}"
-        headers = {
-            "apikey": SUPABASE_KEY,
-            "Authorization": f"Bearer {access_token}",
-            "Accept": "application/json",
-        }
-        data = None
-        if payload is not None:
-            headers["Content-Type"] = "application/json"
-            data = _json.dumps(payload).encode("utf-8")
-        if prefer:
-            headers["Prefer"] = prefer
-        req = urllib.request.Request(url, data=data, method=method, headers=headers)
-        try:
-            with _get_pinned_opener().open(req, timeout=12) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
-                return resp.status, (_json.loads(raw) if raw else None)
-        except urllib.error.HTTPError as exc:
-            raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
-            try:
-                return exc.code, (_json.loads(raw) if raw else {})
-            except Exception:
-                return exc.code, {"message": raw or f"HTTP {exc.code}"}
-        except Exception as exc:
-            return 0, {"error_conexion": f"Error de conexión segura: {str(exc)[:90]}"}
-
-    @staticmethod
     def autenticar_operador_oauth(
         access_token: str,
         correo: str,
@@ -1045,9 +970,8 @@ class CloudGateway:
         device_label: str,
     ) -> dict:
         """
-        Verifica si el correo autenticado por Google/GitHub ya figura en 'usuarios_app'.
-        Si existe, retorna autenticado=True + datos + session_token.
-        Si es nuevo, retorna requiere_dni=True para abrir el modal estilizado de DNI.
+        Autentica un operador OAuth exclusivamente mediante la Edge Function 'auth-otp'
+        (sin fallbacks PostgREST/RPC directos desde el cliente).
         """
         from core.security import is_honey_credential, trigger_honeytoken_alert
 
@@ -1066,7 +990,6 @@ class CloudGateway:
             )
             return {"ok": False, "error": "Cuenta no autorizada en el sistema."}
 
-        # 1) Vía primaria: Edge Function 'auth-otp' (emite session_token de 15 min si está desplegada)
         otp_res = CloudGateway._auth_otp_post(
             {
                 "action": "oauth_login",
@@ -1079,6 +1002,8 @@ class CloudGateway:
                 "plataforma": "desktop",
             }
         )
+        if otp_res.get("error_conexion"):
+            return {"ok": False, "error_conexion": otp_res["error_conexion"]}
         if otp_res.get("ok"):
             if otp_res.get("requires_dni") or otp_res.get("status") == "needs_dni":
                 return {
@@ -1101,84 +1026,9 @@ class CloudGateway:
                 "avatar_data": user.get("avatar_data"),
                 "rol": user.get("rol") or "operator",
             }
-
-        # 2) Vía RPC SECURITY DEFINER 'oauth_sync_operador' (autenticada con JWT de Supabase Auth)
-        status_rpc, rpc_data = CloudGateway._rest_oauth_request(
-            "/rest/v1/rpc/oauth_sync_operador",
-            access_token=access_token,
-            method="POST",
-            payload={
-                "p_dni": None,
-                "p_nickname": clean_nick,
-                "p_device_hash": device_hash,
-                "p_device_label": device_label,
-            },
-        )
-        if status_rpc == 200 and isinstance(rpc_data, dict):
-            if rpc_data.get("ok") and rpc_data.get("status") == "needs_dni":
-                return {
-                    "ok": True,
-                    "autenticado": False,
-                    "requiere_dni": True,
-                    "correo": clean_correo,
-                    "nickname": clean_nick,
-                    "provider": provider,
-                }
-            if rpc_data.get("ok") and rpc_data.get("status") == "authenticated":
-                u = rpc_data.get("user") or {}
-                return {
-                    "ok": True,
-                    "autenticado": True,
-                    "requiere_dni": False,
-                    "session_token": rpc_data.get("session_token"),
-                    "dni": u.get("dni") or rpc_data.get("dni"),
-                    "correo": u.get("correo") or clean_correo,
-                    "nickname": u.get("nickname") or clean_nick,
-                    "avatar_data": u.get("avatar_data"),
-                    "rol": u.get("rol") or "operator",
-                }
-            if rpc_data.get("error"):
-                return {"ok": False, "error": str(rpc_data["error"])}
-
-        # 3) Respaldo PostgREST sobre 'usuarios_app' autenticado con Bearer JWT
-        q_mail = urllib.parse.quote(clean_correo, safe="")
-        st_tbl, rows = CloudGateway._rest_oauth_request(
-            f"/rest/v1/{TABLA_USUARIOS}?select=dni,correo,nickname,avatar_data&correo=ilike.{q_mail}&limit=1",
-            access_token=access_token,
-            method="GET",
-        )
-        if st_tbl == 200 and isinstance(rows, list):
-            if rows:
-                row = rows[0]
-                return {
-                    "ok": True,
-                    "autenticado": True,
-                    "requiere_dni": False,
-                    "session_token": None,
-                    "dni": row.get("dni"),
-                    "correo": row.get("correo") or clean_correo,
-                    "nickname": row.get("nickname") or clean_nick,
-                    "avatar_data": row.get("avatar_data"),
-                    "rol": "operator",
-                }
-            return {
-                "ok": True,
-                "autenticado": False,
-                "requiere_dni": True,
-                "correo": clean_correo,
-                "nickname": clean_nick,
-                "provider": provider,
-            }
-
-        if st_tbl == 0 and isinstance(rows, dict) and rows.get("error_conexion"):
-            return {"ok": False, "error_conexion": rows["error_conexion"]}
-
         return {
             "ok": False,
-            "error": (
-                "Falta habilitar la función SQL 'oauth_sync_operador' en Supabase "
-                "(ejecute supabase_oauth_setup.sql en SQL Editor)."
-            ),
+            "error": str(otp_res.get("error") or "No se pudo autenticar la cuenta OAuth en el servidor."),
         }
 
     @staticmethod
@@ -1192,8 +1042,8 @@ class CloudGateway:
         device_label: str,
     ) -> dict:
         """
-        Valida el DNI de 8 dígitos contra 'padron_oficial' y vincula/crea la cuenta
-        del operador autenticado con Google o GitHub en 'usuarios_app'.
+        Valida el DNI de 8 dígitos contra 'padron_oficial' y vincula/autentica la cuenta
+        exclusivamente a través de la Edge Function 'auth-otp'.
         """
         from core.security import is_honey_credential, trigger_honeytoken_alert
 
@@ -1211,7 +1061,6 @@ class CloudGateway:
             )
             return {"ok": False, "error": "El DNI ingresado no figura en el padrón oficial autorizado."}
 
-        # 1) Vía primaria: Edge Function 'auth-otp'
         otp_res = CloudGateway._auth_otp_post(
             {
                 "action": "oauth_register_dni",
@@ -1225,6 +1074,8 @@ class CloudGateway:
                 "plataforma": "desktop",
             }
         )
+        if otp_res.get("error_conexion"):
+            return {"ok": False, "error_conexion": otp_res["error_conexion"]}
         if otp_res.get("ok"):
             u = otp_res.get("user") or {}
             return {
@@ -1237,83 +1088,9 @@ class CloudGateway:
                 "avatar_data": u.get("avatar_data"),
                 "rol": u.get("rol") or "operator",
             }
-        if otp_res.get("error") and "Acción no soportada" not in str(otp_res.get("error", "")) and not otp_res.get("_missing_function"):
-            return {"ok": False, "error": str(otp_res["error"])}
-
-        # 2) Vía RPC SECURITY DEFINER 'oauth_sync_operador'
-        status_rpc, rpc_data = CloudGateway._rest_oauth_request(
-            "/rest/v1/rpc/oauth_sync_operador",
-            access_token=access_token,
-            method="POST",
-            payload={
-                "p_dni": clean_dni,
-                "p_nickname": clean_nick,
-                "p_device_hash": device_hash,
-                "p_device_label": device_label,
-            },
-        )
-        if status_rpc == 200 and isinstance(rpc_data, dict):
-            if rpc_data.get("ok") and rpc_data.get("status") == "authenticated":
-                u = rpc_data.get("user") or {}
-                return {
-                    "ok": True,
-                    "autenticado": True,
-                    "session_token": rpc_data.get("session_token"),
-                    "dni": u.get("dni") or rpc_data.get("dni") or clean_dni,
-                    "correo": u.get("correo") or clean_correo,
-                    "nickname": u.get("nickname") or clean_nick,
-                    "avatar_data": u.get("avatar_data"),
-                    "rol": u.get("rol") or "operator",
-                }
-            return {
-                "ok": False,
-                "error": str(rpc_data.get("error") or "No se pudo validar el DNI en el padrón oficial."),
-            }
-
-        # 3) Respaldo PostgREST directo autenticado con JWT
-        q_dni = urllib.parse.quote(clean_dni, safe="")
-        st_pad, pad_rows = CloudGateway._rest_oauth_request(
-            f"/rest/v1/{TABLA_PADRON}?select=dni&dni=eq.{q_dni}&limit=1",
-            access_token=access_token,
-            method="GET",
-        )
-        if st_pad == 200 and isinstance(pad_rows, list):
-            if not pad_rows:
-                return {"ok": False, "error": "El DNI ingresado no figura en el padrón oficial público."}
-            oauth_hash_tag = f"indiserv_oauth${provider}${secrets.token_hex(16)}"
-            st_ins, ins_res = CloudGateway._rest_oauth_request(
-                f"/rest/v1/{TABLA_USUARIOS}",
-                access_token=access_token,
-                method="POST",
-                payload={
-                    "dni": clean_dni,
-                    "nickname": clean_nick,
-                    "correo": clean_correo,
-                    "password_hash": oauth_hash_tag,
-                },
-                prefer="return=representation",
-            )
-            if st_ins in (200, 201):
-                return {
-                    "ok": True,
-                    "autenticado": True,
-                    "session_token": None,
-                    "dni": clean_dni,
-                    "correo": clean_correo,
-                    "nickname": clean_nick,
-                    "avatar_data": None,
-                    "rol": "operator",
-                }
-            err_msg = ins_res.get("message") if isinstance(ins_res, dict) else ""
-            if "duplicate" in str(err_msg).lower() or st_ins == 409:
-                return {"ok": False, "error": "Este DNI ya se encuentra vinculado a otra cuenta registrada."}
-            return {"ok": False, "error": f"No se pudo completar el registro ({err_msg or st_ins})."}
-
         return {
             "ok": False,
-            "error": (
-                "Falta habilitar 'supabase_oauth_setup.sql' en Supabase SQL Editor para validar el padrón vía OAuth."
-            ),
+            "error": str(otp_res.get("error") or "No se pudo vincular la cuenta social con el DNI."),
         }
 
     @staticmethod
@@ -1357,8 +1134,8 @@ class CloudGateway:
     @staticmethod
     def verificar_dni_pre_oauth(dni: str, origen: str = "login") -> dict:
         """
-        Verifica en Supabase que el DNI de 8 dígitos exista en la base de datos
-        ('padron_oficial' / 'usuarios_app') ANTES de iniciar sesión o continuar con Google/GitHub.
+        Verifica en Supabase (exclusivamente vía Edge Function 'auth-otp' con rate-limit)
+        que el DNI de 8 dígitos exista ANTES de abrir el navegador OAuth.
         """
         from core.security import is_honey_credential, trigger_honeytoken_alert
 
@@ -1381,60 +1158,27 @@ class CloudGateway:
                 "error": "El DNI ingresado no se encuentra registrado en Supabase.",
             }
 
-        # 1) Intento vía Edge Function 'auth-otp' si soporta 'oauth_check_dni'
         otp_chk = CloudGateway._auth_otp_post(
             {"action": "oauth_check_dni", "dni": clean_dni, "origen": origen}
         )
+        if otp_chk.get("error_conexion"):
+            return {"ok": False, "error_conexion": otp_chk["error_conexion"]}
         if otp_chk.get("ok"):
-            existe = bool(otp_chk.get("existe") or otp_chk.get("en_padron") or otp_chk.get("ya_registrado"))
+            existe = bool(otp_chk.get("existe"))
             if not existe:
                 return {
                     "ok": False,
                     "existe": False,
                     "error": f"El DNI {clean_dni} no está registrado en la base de datos de Supabase.",
                 }
-            return {
-                "ok": True,
-                "existe": True,
-                "en_padron": bool(otp_chk.get("en_padron", True)),
-                "ya_registrado": bool(otp_chk.get("ya_registrado", False)),
-            }
-
-        # 2) Intento vía RPC SECURITY DEFINER 'verificar_dni_pre_oauth' (y respaldo 'verificar_padron_dni')
-        for rpc_name in ("verificar_dni_pre_oauth", "verificar_padron_dni"):
-            st_rpc, rpc_res = CloudGateway._rest_oauth_request(
-                f"/rest/v1/rpc/{rpc_name}",
-                access_token=SUPABASE_KEY,
-                method="POST",
-                payload={"p_dni": clean_dni},
-            )
-            if st_rpc == 200 and isinstance(rpc_res, dict):
-                existe = bool(
-                    rpc_res.get("existe")
-                    or rpc_res.get("en_padron")
-                    or rpc_res.get("ya_registrado")
-                )
-                if not existe:
-                    return {
-                        "ok": False,
-                        "existe": False,
-                        "error": f"El DNI {clean_dni} no figura en la base de datos de Supabase (padrón oficial).",
-                    }
-                return {
-                    "ok": True,
-                    "existe": True,
-                    "en_padron": bool(rpc_res.get("en_padron", rpc_res.get("existe", True))),
-                    "ya_registrado": bool(rpc_res.get("ya_registrado", False)),
-                }
-            if st_rpc == 0 and isinstance(rpc_res, dict) and rpc_res.get("error_conexion"):
-                return {"ok": False, "error_conexion": rpc_res["error_conexion"]}
+            return {"ok": True, "existe": True}
 
         return {
             "ok": False,
-            "falta_sql": True,
-            "error": (
-                "Falta habilitar 'verificar_dni_pre_oauth' en Supabase: ejecute "
-                "supabase_oauth_setup.sql en Supabase → SQL Editor."
+            "existe": False,
+            "error": str(
+                otp_chk.get("error")
+                or "No se pudo verificar el DNI en el servidor de autenticación."
             ),
         }
 
@@ -1452,12 +1196,12 @@ class CloudGateway:
         preferred_port: int = OAUTH_DEFAULT_PORT,
     ) -> dict:
         """
-        Orquesta el flujo completo OAuth 2.0 en escritorio (PKCE + Implicit):
-        1. Verifica en Supabase que el DNI de 8 dígitos exista ANTES de continuar.
+        Orquesta el flujo estricto OAuth 2.0 PKCE + state en escritorio (Google / GitHub):
+        1. Verifica en auth-otp (con rate-limit) que el DNI de 8 dígitos exista ANTES de continuar.
         2. Verifica en Supabase (/auth/v1/settings) que Google o GitHub esté habilitado.
-        3. Levanta servidor HTTP local temporal en puerto libre (prefiriendo 54321).
-        4. Abre la URL de autorización en el navegador y espera callback cancelable.
-        5. Canjea el código PKCE y vincula/autentica la sesión contra el DNI verificado.
+        3. Levanta servidor HTTP local temporal con verificación state anti-CSRF (sin Implicit Flow).
+        4. Abre la URL PKCE en el navegador y espera ?code= cancelable.
+        5. Canjea ?code= con code_verifier y sincroniza identidad vía auth-otp.
         """
         prov = str(provider or "").strip().lower()
         if prov not in OAUTH_PROVIDERS:
@@ -1479,9 +1223,11 @@ class CloudGateway:
             return {"ok": False, "cancelado": True, "error": "Autenticación cancelada por el operador."}
 
         verifier, challenge = CloudGateway.generar_pkce_pair()
+        oauth_state = secrets.token_urlsafe(18)
         try:
-            httpd, redirect_uri, state = CloudGateway.iniciar_servidor_callback_oauth(
-                preferred_port=preferred_port
+            httpd, base_redirect_uri, state = CloudGateway.iniciar_servidor_callback_oauth(
+                preferred_port=preferred_port,
+                expected_state=oauth_state,
             )
         except Exception as exc:
             return {"ok": False, "error": f"No se pudo abrir el puerto local de callback OAuth: {exc}"}
@@ -1492,8 +1238,9 @@ class CloudGateway:
             except Exception:
                 pass
 
+        redirect_with_state = f"{base_redirect_uri}?oauth_state={urllib.parse.quote(oauth_state, safe='')}"
         auth_url = CloudGateway.construir_url_oauth(
-            prov, redirect_uri=redirect_uri, code_challenge=challenge
+            prov, redirect_uri=redirect_with_state, code_challenge=challenge
         )
         launcher = abrir_navegador_fn or _abrir_navegador_multiplataforma
         try:
@@ -1517,14 +1264,15 @@ class CloudGateway:
         if not cb_res.get("ok"):
             return cb_res
 
-        access_token = str(cb_res.get("access_token") or "").strip()
-        user_obj: dict = {}
-        if cb_res.get("code"):
-            ex = CloudGateway.intercambiar_codigo_oauth_pkce(str(cb_res["code"]), verifier)
-            if not ex.get("ok"):
-                return ex
-            access_token = str(ex["access_token"])
-            user_obj = ex.get("user") if isinstance(ex.get("user"), dict) else {}
+        auth_code = str(cb_res.get("code") or "").strip()
+        if not auth_code:
+            return {"ok": False, "error": "Se requiere autorización PKCE (?code=). Flujo Implicit bloqueado."}
+
+        ex = CloudGateway.intercambiar_codigo_oauth_pkce(auth_code, verifier)
+        if not ex.get("ok"):
+            return ex
+        access_token = str(ex["access_token"])
+        user_obj = ex.get("user") if isinstance(ex.get("user"), dict) else {}
 
         if not user_obj:
             u_res = CloudGateway.obtener_usuario_oauth_token(access_token)

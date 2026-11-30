@@ -1,23 +1,20 @@
 -- =============================================================================
--- INDISERV ANALYTICA — VERIFICACIÓN PRE-OAUTH DE DNI + SINCRONIZACIÓN OAUTH 2.0
+-- INDISERV ANALYTICA — CONFIGURACIÓN SQL SEGURA DE OAUTH 2.0 (SOLO service_role)
 -- Ejecutar en: Supabase Dashboard -> SQL Editor -> New Query -> Run
 -- =============================================================================
--- Incluye:
---   1. public.verificar_dni_pre_oauth(p_dni): valida de forma segura (solo
---      booleanos, sin exponer nombres ni correos) que el DNI de 8 dígitos exista
---      en 'padron_oficial' / 'usuarios_app' ANTES de abrir Google o GitHub.
---   2. public.oauth_sync_operador(...): vincula/autentica la sesión OAuth
---      (JWT 'authenticated' de Google o GitHub) con el DNI verificado, registra
---      el equipo confiable y emite un 'session_token' de 15 minutos.
+-- Las funciones se invocan EXCLUSIVAMENTE desde la Edge Function 'auth-otp'
+-- (service_role) con rate-limit persistente, validación criptográfica de JWT
+-- OAuth y RBAC real. Ningún rol público (anon / authenticated) puede ejecutarlas.
 -- =============================================================================
 
 BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- -----------------------------------------------------------------------------
--- 1. PRE-VALIDACIÓN DE DNI ANTES DE LANZAR OAUTH EN EL NAVEGADOR
--- -----------------------------------------------------------------------------
+UPDATE public.usuarios_app
+   SET password_hash = '!oauth_only$' || encode(gen_random_bytes(24), 'hex')
+ WHERE password_hash LIKE 'indiserv_v1$oauth$%';
+
 CREATE OR REPLACE FUNCTION public.verificar_dni_pre_oauth(
     p_dni text
 )
@@ -28,42 +25,31 @@ SET search_path = public
 AS $$
 DECLARE
     v_dni text := btrim(COALESCE(p_dni, ''));
-    v_en_padron boolean := false;
-    v_ya_registrado boolean := false;
+    v_existe boolean := false;
 BEGIN
     IF v_dni !~ '^[0-9]{8}$' THEN
         RETURN jsonb_build_object(
             'ok', false,
             'existe', false,
-            'en_padron', false,
-            'ya_registrado', false,
             'error', 'El DNI debe contener exactamente 8 dígitos numéricos.'
         );
     END IF;
 
-    SELECT EXISTS (
-        SELECT 1 FROM public.padron_oficial WHERE btrim(dni) = v_dni
-    ) INTO v_en_padron;
-
-    SELECT EXISTS (
-        SELECT 1 FROM public.usuarios_app WHERE btrim(dni) = v_dni
-    ) INTO v_ya_registrado;
+    SELECT (
+        EXISTS (SELECT 1 FROM public.padron_oficial WHERE btrim(dni) = v_dni)
+        OR EXISTS (SELECT 1 FROM public.usuarios_app WHERE btrim(dni) = v_dni)
+    ) INTO v_existe;
 
     RETURN jsonb_build_object(
         'ok', true,
-        'existe', (v_en_padron OR v_ya_registrado),
-        'en_padron', v_en_padron,
-        'ya_registrado', v_ya_registrado
+        'existe', v_existe
     );
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.verificar_dni_pre_oauth(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.verificar_dni_pre_oauth(text) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.verificar_dni_pre_oauth(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.verificar_dni_pre_oauth(text) TO service_role;
 
--- -----------------------------------------------------------------------------
--- 2. SINCRONIZACIÓN POST-OAUTH (GOOGLE / GITHUB) VINCULADA AL DNI
--- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.oauth_sync_operador(
     p_dni text DEFAULT NULL,
     p_nickname text DEFAULT NULL,
@@ -96,7 +82,13 @@ BEGIN
         );
     END IF;
 
-    -- Caso A: El cliente envió el DNI pre-validado antes de iniciar OAuth
+    IF v_dev_hash !~ '^[a-fA-F0-9]{32,128}$' THEN
+        RETURN jsonb_build_object(
+            'ok', false,
+            'error', 'Huella de dispositivo inválida.'
+        );
+    END IF;
+
     IF v_clean_dni <> '' THEN
         IF v_clean_dni !~ '^[0-9]{8}$' THEN
             RETURN jsonb_build_object(
@@ -105,23 +97,22 @@ BEGIN
             );
         END IF;
 
-        SELECT dni, correo, nickname
+        SELECT dni, correo, nickname, avatar_data, rol
           INTO v_existing_dni
           FROM public.usuarios_app
          WHERE btrim(dni) = v_clean_dni
          LIMIT 1;
 
         IF FOUND THEN
-            IF lower(btrim(COALESCE(v_existing_dni.correo, ''))) <> ''
-               AND lower(btrim(v_existing_dni.correo)) <> v_email THEN
+            IF lower(btrim(COALESCE(v_existing_dni.correo, ''))) = ''
+               OR lower(btrim(v_existing_dni.correo)) <> v_email THEN
                 RETURN jsonb_build_object(
                     'ok', false,
                     'error', 'El correo de Google/GitHub no coincide con el correo registrado para este DNI.'
                 );
             END IF;
             UPDATE public.usuarios_app
-               SET correo = v_email,
-                   nickname = COALESCE(NULLIF(btrim(v_existing_dni.nickname), ''), v_clean_nick)
+               SET nickname = COALESCE(NULLIF(btrim(v_existing_dni.nickname), ''), v_clean_nick)
              WHERE btrim(dni) = v_clean_dni;
         ELSE
             IF NOT EXISTS (SELECT 1 FROM public.padron_oficial WHERE btrim(dni) = v_clean_dni) THEN
@@ -148,18 +139,17 @@ BEGIN
                 v_clean_dni,
                 v_clean_nick,
                 v_email,
-                'indiserv_v1$oauth$' || encode(gen_random_bytes(24), 'hex')
+                '!oauth_only$' || encode(gen_random_bytes(24), 'hex')
             );
         END IF;
 
-        SELECT dni, correo, nickname
+        SELECT dni, correo, nickname, avatar_data, rol
           INTO v_user
           FROM public.usuarios_app
          WHERE btrim(dni) = v_clean_dni
          LIMIT 1;
     ELSE
-        -- Caso B: Respaldo sin DNI previo (búsqueda por correo)
-        SELECT dni, correo, nickname
+        SELECT dni, correo, nickname, avatar_data, rol
           INTO v_user
           FROM public.usuarios_app
          WHERE lower(btrim(COALESCE(correo, ''))) = v_email
@@ -174,8 +164,7 @@ BEGIN
         END IF;
     END IF;
 
-    -- Registrar equipo confiable y emitir sesión de 15 min si existen las tablas
-    IF v_dev_hash <> '' AND to_regclass('public.dispositivos_confiables') IS NOT NULL THEN
+    IF to_regclass('public.dispositivos_confiables') IS NOT NULL THEN
         INSERT INTO public.dispositivos_confiables (dni, device_hash, device_label, plataforma, ultimo_uso, revocado)
         VALUES (btrim(v_user.dni), v_dev_hash, v_dev_label, 'desktop', now(), false)
         ON CONFLICT (dni, device_hash)
@@ -185,14 +174,12 @@ BEGIN
             revocado = false;
     END IF;
 
-    IF v_dev_hash <> '' AND to_regclass('public.sesiones_activas') IS NOT NULL THEN
-        v_raw_token := encode(gen_random_bytes(32), 'hex');
-        v_token_hash := encode(digest(v_raw_token, 'sha256'), 'hex');
-        v_expires_at := now() + interval '15 minutes';
+    v_raw_token := encode(gen_random_bytes(32), 'hex');
+    v_token_hash := encode(digest(v_raw_token, 'sha256'), 'hex');
+    v_expires_at := now() + interval '15 minutes';
 
-        INSERT INTO public.sesiones_activas (dni, device_hash, token_hash, expira_en, revocada)
-        VALUES (btrim(v_user.dni), v_dev_hash, v_token_hash, v_expires_at, false);
-    END IF;
+    INSERT INTO public.sesiones_activas (dni, device_hash, token_hash, expira_en, revocada)
+    VALUES (btrim(v_user.dni), v_dev_hash, v_token_hash, v_expires_at, false);
 
     RETURN jsonb_build_object(
         'ok', true,
@@ -203,13 +190,14 @@ BEGIN
             'dni', btrim(v_user.dni),
             'correo', btrim(v_user.correo),
             'nickname', COALESCE(NULLIF(btrim(v_user.nickname), ''), v_clean_nick),
-            'rol', 'operator'
+            'avatar_data', v_user.avatar_data,
+            'rol', COALESCE(NULLIF(lower(btrim(v_user.rol)), ''), 'operator')
         )
     );
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.oauth_sync_operador(text, text, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.oauth_sync_operador(text, text, text, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.oauth_sync_operador(text, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.oauth_sync_operador(text, text, text, text) TO service_role;
 
 COMMIT;

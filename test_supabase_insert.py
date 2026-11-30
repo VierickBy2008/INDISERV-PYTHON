@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.parse
 import urllib.request
 from unittest.mock import patch
@@ -286,25 +287,46 @@ def test_generador_urls_y_callback_oauth() -> bool:
             rechazo_ok = True
         assert rechazo_ok, "Debió rechazar proveedor OAuth no soportado"
 
-        # Servidor HTTP local efímero en hilo secundario (captura ?code= y cierre automático)
-        httpd, redirect_uri, state = CloudGateway.iniciar_servidor_callback_oauth(preferred_port=0)
+        # Servidor HTTP local efímero con verificación estricta PKCE + anti-CSRF state (rechaza Implicit)
+        expected_state = "state_test_secure_123456"
+        httpd, redirect_uri, state = CloudGateway.iniciar_servidor_callback_oauth(
+            preferred_port=0, expected_state=expected_state
+        )
         assert redirect_uri.startswith("http://localhost:") and redirect_uri.endswith(OAUTH_CALLBACK_PATH)
         resultado_cb: dict = {}
 
         def _worker():
-            resultado_cb.update(CloudGateway.esperar_callback_oauth(httpd, state, timeout_sec=6.0))
+            resultado_cb.update(CloudGateway.esperar_callback_oauth(httpd, state, timeout_sec=15.0))
 
         t_srv = threading.Thread(target=_worker, daemon=True)
         t_srv.start()
+        loopback_url = redirect_uri.replace("http://localhost:", "http://127.0.0.1:", 1)
 
-        with urllib.request.urlopen(f"{redirect_uri}?code=pkce_code_demo_987", timeout=4) as resp:
+        # 1) Debe rechazar Implicit Flow (?access_token=) con HTTP 403 sin cerrar el servidor
+        try:
+            urllib.request.urlopen(f"{loopback_url}?access_token=attacker_jwt_forged", timeout=4)
+            raise AssertionError("Debió rechazar ?access_token= con HTTP 403")
+        except urllib.error.HTTPError as e:
+            assert e.code == 403, f"Esperado 403 en Implicit, recibido {e.code}"
+
+        # 2) Debe rechazar state anti-CSRF alterado con HTTP 403 sin cerrar el servidor
+        try:
+            urllib.request.urlopen(f"{loopback_url}?code=evil_code&oauth_state=wrong_state", timeout=4)
+            raise AssertionError("Debió rechazar oauth_state incorrecto con HTTP 403")
+        except urllib.error.HTTPError as e:
+            assert e.code == 403, f"Esperado 403 en state inválido, recibido {e.code}"
+
+        # 3) Callback PKCE válido con state correcto
+        with urllib.request.urlopen(
+            f"{loopback_url}?code=pkce_code_demo_987&oauth_state={expected_state}", timeout=4
+        ) as resp:
             html_resp = resp.read().decode("utf-8")
             assert resp.status == 200 and "IndiServ Analytica" in html_resp
 
         t_srv.join(timeout=3.0)
         assert not t_srv.is_alive(), "El servidor HTTP local no se cerró automáticamente tras responder"
         assert resultado_cb.get("ok") is True and resultado_cb.get("code") == "pkce_code_demo_987"
-        print(f"  [OK] Callback HTTP local capturado y cerrado automáticamente ({redirect_uri}).")
+        print(f"  [OK] Callback PKCE estricto (rechaza Implicit y state falso; acepta PKCE válido) en {redirect_uri}.")
 
         # Extracción de perfil Google y GitHub
         p_google = CloudGateway.extraer_perfil_oauth(
@@ -349,22 +371,14 @@ def test_conexion_y_rls_supabase(client) -> bool:
             f"| GitHub habilitado={prov_gh.get('habilitado')}"
         )
 
-        with patch.object(
-            CloudGateway,
-            "_rest_oauth_request",
-            return_value=(200, {"ok": True, "existe": False, "en_padron": False, "ya_registrado": False}),
-        ), patch.object(CloudGateway, "_auth_otp_post", return_value={"ok": False}):
+        with patch.object(CloudGateway, "_auth_otp_post", return_value={"ok": True, "existe": False}):
             dni_no = CloudGateway.verificar_dni_pre_oauth("81234567", origen="login")
             assert dni_no["ok"] is False and dni_no.get("existe") is False
 
-        with patch.object(
-            CloudGateway,
-            "_rest_oauth_request",
-            return_value=(200, {"ok": True, "existe": True, "en_padron": True, "ya_registrado": False}),
-        ), patch.object(CloudGateway, "_auth_otp_post", return_value={"ok": False}):
+        with patch.object(CloudGateway, "_auth_otp_post", return_value={"ok": True, "existe": True}):
             dni_si = CloudGateway.verificar_dni_pre_oauth("75509123", origen="login")
             assert dni_si["ok"] is True and dni_si.get("existe") is True
-        print("  [OK] Pre-validación de DNI en Supabase (aceptación en padrón y rechazo de inexistentes) verificada.")
+        print("  [OK] Pre-validación de DNI vía auth-otp (aceptación en padrón y rechazo de inexistentes) verificada.")
 
         # Intentar upsert o confirmar que el blindaje RLS 42501 protege reportes_diagnostico frente a anon
         for tabla, payload in (("reportes_diagnostico", PAYLOAD_REPORTE), ("sugerencias_locales", PAYLOAD_SUGERENCIA)):
