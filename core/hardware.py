@@ -999,13 +999,26 @@ def _ping_latencia(host: str) -> str:
     return "N/A"
 
 
+def _es_escritorio_confirmado_smbios(hw: dict[str, Any]) -> bool:
+    """Retorna True si SMBIOS/Windows confirmó chasis o sistema de escritorio y no hay batería."""
+    if hw.get("tiene_bateria"):
+        return False
+    chassis = set(hw.get("chassis_types") or [])
+    if chassis & _LAPTOP_CHASSIS_TYPES:
+        return False
+    return bool(chassis & _DESKTOP_CHASSIS_TYPES) or hw.get("pc_system_type") == 1
+
+
 def _tiene_firma_portatil(hw: dict[str, Any]) -> bool:
     """
     Respaldo por huella de hardware: detecta procesadores móviles (H/HS/HX/U),
-    GPUs Laptop/Mobile, memorias SO-DIMM/LPDDR o placas base de portátiles
-    (ej. LENOVO LNVNB, ASUS TUF FA506/FX505, ROG GU603/G513, Acer Nitro, HP Victus/Omen)
-    por si la tabla SMBIOS del fabricante reporta un ChassisType genérico.
+    GPUs Laptop/Mobile, memorias SO-DIMM/LPDDR o placas base inequívocamente portátiles
+    (sin confundir placas/torres de escritorio como ASUS ROG STRIX, TUF GAMING, Legion Tower,
+    HP Pavilion/Victus Desktop o Dell Inspiron/XPS Desktop).
     """
+    cpu_txt = str(hw.get("nombre_cpu", "") or "").lower()
+    gpu_txt = str(hw.get("gpu_principal", "") or "").lower()
+    ram_txt = str(hw.get("ram_tipo", "") or "").lower()
     texto = " ".join(
         str(hw.get(k, "") or "")
         for k in (
@@ -1018,31 +1031,33 @@ def _tiene_firma_portatil(hw: dict[str, Any]) -> bool:
             "equipo_familia",
         )
     ).lower()
+
     if any(
         kw in texto
         for kw in (
             "laptop",
             "notebook",
             "portable",
-            "mobile",
             "macbook",
             "thinkpad",
             "ideapad",
-            "legion",
-            "loq",
             "zenbook",
             "vivobook",
-            "rog ",
-            "tuf gaming a",
-            "tuf gaming f",
-            "nitro ",
-            "pavilion",
-            "victus",
-            "inspiron",
-            "latitude",
-            "xps ",
             "swift ",
             "matebook",
+            "rog zephyrus",
+            "rog flow",
+            "rog strix g15",
+            "rog strix g16",
+            "rog strix g17",
+            "rog strix g18",
+            "tuf gaming a15",
+            "tuf gaming a17",
+            "tuf gaming f15",
+            "tuf gaming f17",
+            "legion slim",
+            "loq 15",
+            "loq 16",
             "lnvnb",
             "fa506",
             "fx505",
@@ -1050,13 +1065,14 @@ def _tiene_firma_portatil(hw: dict[str, Any]) -> bool:
             "fa507",
             "gu603",
             "g513",
-            "sodimm",
-            "so-dimm",
-            "lpddr",
         )
     ):
         return True
-    if re.search(r"\b(?:i[3579]-|ryzen\s+[3579]\s+|ultra\s+[579]\s+)?\d{4,5}(?:hs|hx|h|u|g[1-7])\b", texto):
+    if any(kw in gpu_txt for kw in ("laptop gpu", "mobile", "max-q")):
+        return True
+    if any(kw in ram_txt for kw in ("sodimm", "so-dimm", "lpddr")):
+        return True
+    if re.search(r"\b(?:i[3579]-|ryzen\s+[3579]\s+|ultra\s+[579]\s+)?\d{4,5}(?:hs|hx|h|u|g[1-7])\b", cpu_txt):
         return True
     return False
 
@@ -1654,7 +1670,11 @@ class LectorHardware:
         datos.update(red)
         datos["licencia_windows"] = licencia_win
 
-        if datos.get("tipo_equipo") != "laptop" and _tiene_firma_portatil(datos):
+        if (
+            datos.get("tipo_equipo") != "laptop"
+            and not _es_escritorio_confirmado_smbios(datos)
+            and _tiene_firma_portatil(datos)
+        ):
             datos["tipo_equipo"] = "laptop"
 
         return datos
@@ -1745,7 +1765,11 @@ def _inferir_refrigeracion(hw: dict[str, Any]) -> str:
     y el nombre de la CPU.
     """
     tipo = str(hw.get("tipo_equipo") or "").lower()
-    if tipo == "laptop" or _tiene_firma_portatil(hw):
+    if tipo == "laptop" or (
+        tipo != "desktop"
+        and not _es_escritorio_confirmado_smbios(hw)
+        and _tiene_firma_portatil(hw)
+    ):
         return "Sistema Térmico Integrado de Laptop (Heatpipes + Ventiladores)"
     cpu = (hw.get("nombre_cpu", "") or "").lower()
     if any(x in cpu for x in ("celeron", "pentium", "atom", "n4", "n5", "n3")):
@@ -1785,7 +1809,11 @@ def construir_resumen_para_bd(
     refrig     = _inferir_refrigeracion(hw)
     hscore     = calcular_health_score(hw)
     tipo_final = hw.get("tipo_equipo")
-    if tipo_final != "laptop" and _tiene_firma_portatil(hw):
+    if (
+        tipo_final != "laptop"
+        and not _es_escritorio_confirmado_smbios(hw)
+        and _tiene_firma_portatil(hw)
+    ):
         tipo_final = "laptop"
 
     modelo_com = str(hw.get("equipo_modelo_comercial") or "").strip()
