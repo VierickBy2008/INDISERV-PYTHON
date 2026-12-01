@@ -1368,6 +1368,16 @@ class CloudGateway:
         })
 
     @staticmethod
+    def crear_checkout_compra(session_token: str, device_hash: str, item_id: str) -> dict:
+        """Crea un enlace oficial de Mercado Pago Checkout Pro (Tarjeta / Yape) para el artículo."""
+        return CloudGateway._auth_otp_post({
+            "action": "store_create_checkout",
+            "session_token": str(session_token or ""),
+            "device_hash": str(device_hash or ""),
+            "item_id": str(item_id or "").strip(),
+        })
+
+    @staticmethod
     def canjear_voucher(session_token: str, device_hash: str, code: str) -> dict:
         """Canjea un voucher único emitido tras compra verificada (HMAC-SHA256 en servidor)."""
         return CloudGateway._auth_otp_post({

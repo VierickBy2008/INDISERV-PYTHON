@@ -964,6 +964,33 @@ class ModalesMixin:
 
             threading.Thread(target=_bg, daemon=True).start()
 
+        def _comprar_cosmetico(item_row: dict):
+            iid = str(item_row.get("item_id") or "")
+            item_label = item_row.get("nombre") or item_row.get("name") or iid
+            lbl_store_msg.configure(text=f"Generando enlace de pago Mercado Pago para {item_label}…", text_color=P["cian"])
+
+            def _bg():
+                res = CloudGateway.crear_checkout_compra(tok, self._device_hash, iid)
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    if res.get("ok") and res.get("checkout_url"):
+                        webbrowser.open(str(res["checkout_url"]))
+                        lbl_store_msg.configure(
+                            text=f"💳 Pago abierto en navegador ({item_label}). Paga con Tarjeta o Yape y luego pulsa '🔄 Actualizar'.",
+                            text_color=COLOR_OK,
+                        )
+                    else:
+                        lbl_store_msg.configure(
+                            text=f"✖ {res.get('error') or res.get('error_conexion') or 'No se pudo iniciar el pago.'}",
+                            text_color=COLOR_ERR,
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
         def _cargar_tienda_bg():
             def _bg():
                 res = CloudGateway.obtener_catalogo_tienda(tok, self._device_hash)
@@ -1026,11 +1053,20 @@ class ModalesMixin:
                         ).pack(fill="x")
 
                         if cat == "pro_pass":
-                            estado_lbl = "✔ PRO ACTIVO" if is_owned else "🔒 Canje / Pago"
-                            ctk.CTkLabel(
-                                row, text=estado_lbl, font=F_CAPTION,
-                                text_color=COLOR_OK if is_owned else P["ambar"]
-                            ).pack(side="right", padx=12)
+                            if is_owned:
+                                ctk.CTkLabel(
+                                    row, text="✔ PRO ACTIVO", font=F_CAPTION, text_color=COLOR_OK
+                                ).pack(side="right", padx=12)
+                            else:
+                                boton(
+                                    row,
+                                    f"💳 {precio_txt}",
+                                    (lambda _it=it: _comprar_cosmetico(_it)),
+                                    variante="primario",
+                                    width=104,
+                                    height=28,
+                                    font=F_CAPTION,
+                                ).pack(side="right", padx=10)
                         elif is_owned:
                             boton(
                                 row,
@@ -1042,9 +1078,15 @@ class ModalesMixin:
                                 font=F_CAPTION,
                             ).pack(side="right", padx=10)
                         else:
-                            ctk.CTkLabel(
-                                row, text=f"🔒 {precio_txt}", font=F_CAPTION, text_color=P["ambar"]
-                            ).pack(side="right", padx=12)
+                            boton(
+                                row,
+                                f"💳 {precio_txt}",
+                                (lambda _it=it: _comprar_cosmetico(_it)),
+                                variante="primario",
+                                width=104,
+                                height=28,
+                                font=F_CAPTION,
+                            ).pack(side="right", padx=10)
 
                 self._post_ui(_apply)
 
