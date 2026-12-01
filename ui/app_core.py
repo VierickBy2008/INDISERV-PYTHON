@@ -246,7 +246,15 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             return self._avatar_img_refs[cache_key]
         try:
             b64 = raw.split(";base64,", 1)[1]
-            img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+            prev_max = Image.MAX_IMAGE_PIXELS
+            Image.MAX_IMAGE_PIXELS = 4_000_000
+            try:
+                with Image.open(io.BytesIO(base64.b64decode(b64))) as raw_img:
+                    if raw_img.width > 2048 or raw_img.height > 2048 or (raw_img.width * raw_img.height) > 4_000_000:
+                        return None
+                    img = raw_img.convert("RGBA")
+            finally:
+                Image.MAX_IMAGE_PIXELS = prev_max
             img = ImageOps.fit(img, (size * 2, size * 2), Image.Resampling.LANCZOS)
             mask = Image.new("L", img.size, 0)
             ImageDraw.Draw(mask).ellipse((0, 0, img.size[0] - 1, img.size[1] - 1), fill=255)
@@ -277,7 +285,15 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             return self._avatar_img_refs[cache_key]
         try:
             b64 = raw.split(";base64,", 1)[1]
-            img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+            prev_max = Image.MAX_IMAGE_PIXELS
+            Image.MAX_IMAGE_PIXELS = 4_000_000
+            try:
+                with Image.open(io.BytesIO(base64.b64decode(b64))) as raw_img:
+                    if raw_img.width > 2048 or raw_img.height > 2048 or (raw_img.width * raw_img.height) > 4_000_000:
+                        return None
+                    img = raw_img.convert("RGBA")
+            finally:
+                Image.MAX_IMAGE_PIXELS = prev_max
             img = ImageOps.fit(img, (width * 2, height * 2), Image.Resampling.LANCZOS)
             mask = Image.new("L", img.size, 0)
             ImageDraw.Draw(mask).rounded_rectangle(

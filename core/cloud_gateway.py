@@ -233,10 +233,13 @@ class _OAuthCallbackRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_bytes(403, "text/html; charset=utf-8", body)
             return
 
-        if expected_state and incoming_state and not hmac.compare_digest(incoming_state, expected_state):
+        if expected_state and (
+            (incoming_state and not hmac.compare_digest(incoming_state, expected_state))
+            or (code and not incoming_state)
+        ):
             body = CloudGateway._render_oauth_callback_html(
                 "Solicitud OAuth rechazada (anti-CSRF)",
-                "El estado de verificación no coincide con la sesión activa.",
+                "El estado de verificación está ausente o no coincide con la sesión activa.",
                 es_error=True,
             )
             self._send_bytes(403, "text/html; charset=utf-8", body)
