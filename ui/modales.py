@@ -754,7 +754,7 @@ class ModalesMixin:
         col_nk = ctk.CTkFrame(fila_nick_st, fg_color="transparent")
         col_nk.pack(side="left", fill="x", expand=True, padx=(0, 8))
         ctk.CTkLabel(col_nk, text="Alias / Nickname", font=F_CAPTION, text_color=P["texto_sec"], anchor="w").pack(fill="x")
-        ent_vivo_nick = ctk.CTkEntry(col_nk, **estilo_entry())
+        ent_vivo_nick = entrada(col_nk, "Tu alias de operador", height=32)
         ent_vivo_nick.pack(fill="x", pady=(2, 0))
         ent_vivo_nick.insert(0, str(info.get("nickname") or ""))
 
@@ -780,7 +780,7 @@ class ModalesMixin:
             sec_ident, text="Biografía / Especialidad (máx. 160 caracteres)",
             font=F_CAPTION, text_color=P["texto_sec"], anchor="w"
         ).pack(fill="x", padx=12, pady=(4, 2))
-        ent_vivo_bio = ctk.CTkEntry(sec_ident, placeholder_text="Ej. Especialista en diagnóstico de hardware · Lima", **estilo_entry())
+        ent_vivo_bio = entrada(sec_ident, "Ej. Especialista en diagnóstico de hardware · Lima", height=32)
         ent_vivo_bio.pack(fill="x", padx=12, pady=(0, 6))
         if info.get("bio"):
             ent_vivo_bio.insert(0, str(info.get("bio")))
@@ -800,7 +800,7 @@ class ModalesMixin:
         fila_slug = ctk.CTkFrame(sec_ident, fg_color="transparent")
         fila_slug.pack(fill="x", padx=12, pady=(0, 8))
         ctk.CTkLabel(fila_slug, text="Slug @", font=F_SMALL, text_color=P["texto_sec"]).pack(side="left", padx=(0, 6))
-        ent_vivo_slug = ctk.CTkEntry(fila_slug, placeholder_text="tu-alias-publico", width=210, **estilo_entry())
+        ent_vivo_slug = entrada(fila_slug, "tu-alias-publico", width=210, height=32)
         ent_vivo_slug.pack(side="left", padx=(0, 10))
         if info.get("public_slug"):
             ent_vivo_slug.insert(0, str(info.get("public_slug")))
@@ -1036,7 +1036,7 @@ class ModalesMixin:
         ).pack(fill="x", padx=12, pady=(10, 4))
         fila_vc = ctk.CTkFrame(sec_vouch, fg_color="transparent")
         fila_vc.pack(fill="x", padx=12, pady=(0, 6))
-        ent_vouch = ctk.CTkEntry(fila_vc, placeholder_text="IND-XXXX-XXXX-XXXX-XXXX", **estilo_entry())
+        ent_vouch = entrada(fila_vc, "IND-XXXX-XXXX-XXXX-XXXX", height=32)
         ent_vouch.pack(side="left", fill="x", expand=True, padx=(0, 8))
         lbl_vc_msg = ctk.CTkLabel(sec_vouch, text="", font=F_CAPTION, text_color=P["texto_sec"], anchor="w")
         lbl_vc_msg.pack(fill="x", padx=12, pady=(0, 8))
