@@ -457,6 +457,17 @@ class CloudGateway:
         )
 
     @staticmethod
+    def actualizar_banner(session_token: str, device_hash: str, banner_data: str | None) -> dict:
+        return CloudGateway._auth_otp_post(
+            {
+                "action": "profile_update_banner",
+                "session_token": session_token,
+                "device_hash": device_hash,
+                "banner_data": banner_data,
+            }
+        )
+
+    @staticmethod
     def listar_dispositivos_confiables(session_token: str, device_hash: str) -> dict:
         return CloudGateway._auth_otp_post(
             {

@@ -70,6 +70,35 @@ def _comprimir_imagen_avatar(ruta: str) -> str:
     raise ValueError("La imagen seleccionada no pudo comprimirse por debajo de 60 KB.")
 
 
+def _comprimir_imagen_banner(ruta: str) -> str:
+    """Recorta a relación 3:1 (960×320) y comprime a WebP/JPEG (<= 165 KB) sin EXIF."""
+    if os.path.getsize(ruta) > 15_000_000:
+        raise ValueError("La imagen supera el límite seguro de 15 MB.")
+    prev_max = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = 40_000_000
+    try:
+        img = Image.open(ruta)
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        img = ImageOps.fit(img, (960, 320), Image.Resampling.LANCZOS)
+    finally:
+        Image.MAX_IMAGE_PIXELS = prev_max
+
+    for fmt, mime in (("WEBP", "image/webp"), ("JPEG", "image/jpeg")):
+        for q in (84, 72, 58, 46):
+            buf = io.BytesIO()
+            try:
+                img.save(buf, format=fmt, quality=q, method=4) if fmt == "WEBP" else img.save(
+                    buf, format=fmt, quality=q, optimize=True
+                )
+            except Exception:
+                break
+            raw = buf.getvalue()
+            if len(raw) <= 165_000:
+                b64 = base64.b64encode(raw).decode("ascii")
+                return f"data:{mime};base64,{b64}"
+    raise ValueError("La portada seleccionada no pudo comprimirse por debajo de 165 KB.")
+
+
 def _obtener_carpeta_reportes() -> str:
     """Devuelve y crea la carpeta dedicada para reportes locales sin ensuciar la raíz del código."""
     if getattr(sys, "frozen", False):
@@ -326,9 +355,9 @@ class ModalesMixin:
         ).pack(side="left", padx=6)
 
     def modal_mi_cuenta(self):
-        """Sección Mi Cuenta: foto de perfil, cambio de contraseña con OTP y eliminación total."""
+        """Sección Mi Cuenta: portada, foto de perfil, cambio de contraseña con OTP y eliminación total."""
         v = ctk.CTkToplevel(self)
-        estilizar_toplevel(v, self, "Mi Cuenta y Seguridad — IndiServ Analytica", 720, 620)
+        estilizar_toplevel(v, self, "Mi Cuenta y Seguridad — IndiServ Analytica", 720, 690)
 
         card = tarjeta(v)
         card.pack(fill="both", expand=True, padx=16, pady=16)
@@ -366,16 +395,31 @@ class ModalesMixin:
         # ── TAB 1: PERFIL Y FOTO ───────────────────────────────────────────────
         t_perf = tabs.tab("Perfil y Foto")
         fila_av = ctk.CTkFrame(t_perf, fg_color=P["surface"], corner_radius=12, border_width=1, border_color=P["borde"])
-        fila_av.pack(fill="x", padx=12, pady=(10, 8))
+        fila_av.pack(fill="x", padx=12, pady=(10, 6))
+
+        lbl_banner = ctk.CTkLabel(
+            fila_av,
+            text="INDISERV ANALYTICA · PORTADA DE PERFIL",
+            width=620,
+            height=116,
+            corner_radius=10,
+            fg_color=P["card_alt"],
+            text_color=P["texto_mut"],
+            font=F_CAPTION,
+        )
+        lbl_banner.pack(fill="x", padx=10, pady=(10, 0))
+
+        fila_datos = ctk.CTkFrame(fila_av, fg_color="transparent")
+        fila_datos.pack(fill="x")
 
         lbl_av = ctk.CTkLabel(
-            fila_av, text="", width=96, height=96, corner_radius=48,
+            fila_datos, text="", width=92, height=92, corner_radius=46,
             fg_color=P["card_alt"], text_color=P["cian"], font=F_H1
         )
-        lbl_av.pack(side="left", padx=18, pady=16)
+        lbl_av.pack(side="left", padx=16, pady=12)
 
-        col_datos = ctk.CTkFrame(fila_av, fg_color="transparent")
-        col_datos.pack(side="left", fill="both", expand=True, padx=(0, 14), pady=14)
+        col_datos = ctk.CTkFrame(fila_datos, fg_color="transparent")
+        col_datos.pack(side="left", fill="both", expand=True, padx=(0, 14), pady=12)
 
         lbl_nick = ctk.CTkLabel(
             col_datos, text=str(info.get("nickname") or "Operador"),
@@ -406,7 +450,21 @@ class ModalesMixin:
                 nick_txt = str(self.usuario_activo_info.get("nickname") or dni or "OP").strip()
                 lbl_av.configure(image=None, text=nick_txt[:2].upper(), fg_color=P["card_alt"])
 
+        def _pintar_banner_modal(bn_data: str | None):
+            if not v.winfo_exists():
+                return
+            img = self._decodificar_banner_ctk(bn_data, width=620, height=116, cache_key="modal_banner")
+            if img is not None:
+                lbl_banner.configure(image=img, text="", fg_color="transparent")
+            else:
+                lbl_banner.configure(
+                    image=None,
+                    text="INDISERV ANALYTICA · PORTADA DE PERFIL",
+                    fg_color=P["card_alt"],
+                )
+
         _pintar_avatar_modal(info.get("avatar_data"))
+        _pintar_banner_modal(info.get("banner_data"))
 
         def _cargar_perfil_bg():
             res = CloudGateway.obtener_perfil_cuenta(tok, self._device_hash)
@@ -421,6 +479,7 @@ class ModalesMixin:
                         "correo": u.get("correo") or "",
                         "nickname": u.get("nickname") or "Operador",
                         "avatar_data": u.get("avatar_data"),
+                        "banner_data": u.get("banner_data"),
                     })
                     lbl_nick.configure(text=self.usuario_activo_info["nickname"])
                     lbl_correo.configure(text=self.usuario_activo_info["correo"])
@@ -429,6 +488,7 @@ class ModalesMixin:
                              f"Tickets guardados: {u.get('tickets_count', 0)}"
                     )
                     _pintar_avatar_modal(u.get("avatar_data"))
+                    _pintar_banner_modal(u.get("banner_data"))
                     self._refrescar_avatar_topbar()
                 elif res.get("session_expired"):
                     lbl_stats.configure(text="⚠ Tu sesión de 15 min expiró. Vuelve a iniciar sesión.", text_color=COLOR_ERR)
@@ -501,25 +561,101 @@ class ModalesMixin:
 
             threading.Thread(target=_bg, daemon=True).start()
 
+        def _subir_banner():
+            ruta = filedialog.askopenfilename(
+                parent=v,
+                title="Seleccionar portada de perfil 3:1 (PNG, JPG o WebP)",
+                filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp")],
+            )
+            if not ruta:
+                return
+            try:
+                data_uri = _comprimir_imagen_banner(ruta)
+            except Exception as exc:
+                lbl_av_msg.configure(text=f"✖ No se pudo procesar la portada: {exc}", text_color=COLOR_ERR)
+                return
+
+            btn_subir_bn.configure(state="disabled", text="Guardando portada…")
+            lbl_av_msg.configure(text="Validando firma binaria y guardando portada en Supabase…", text_color=P["texto_sec"])
+
+            def _bg():
+                res = CloudGateway.actualizar_banner(tok, self._device_hash, data_uri)
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    btn_subir_bn.configure(state="normal", text="🖼 Subir / Cambiar Portada")
+                    if res.get("ok"):
+                        self.usuario_activo_info["banner_data"] = res.get("banner_data")
+                        _pintar_banner_modal(res.get("banner_data"))
+                        lbl_av_msg.configure(text="✔ Portada de perfil actualizada correctamente.", text_color=COLOR_OK)
+                    else:
+                        lbl_av_msg.configure(
+                            text=f"✖ {res.get('error') or res.get('error_conexion') or 'No se pudo actualizar la portada.'}",
+                            text_color=COLOR_ERR,
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        def _quitar_banner():
+            btn_quitar_bn.configure(state="disabled")
+            lbl_av_msg.configure(text="Eliminando portada de perfil…", text_color=P["texto_sec"])
+
+            def _bg():
+                res = CloudGateway.actualizar_banner(tok, self._device_hash, None)
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    btn_quitar_bn.configure(state="normal")
+                    if res.get("ok"):
+                        self.usuario_activo_info["banner_data"] = None
+                        _pintar_banner_modal(None)
+                        lbl_av_msg.configure(text="✔ Portada retirada.", text_color=COLOR_OK)
+                    else:
+                        lbl_av_msg.configure(
+                            text=f"✖ {res.get('error') or 'Error al retirar portada.'}", text_color=COLOR_ERR
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
         acc_av = ctk.CTkFrame(t_perf, fg_color="transparent")
-        acc_av.pack(fill="x", padx=14, pady=6)
+        acc_av.pack(fill="x", padx=14, pady=(4, 4))
         btn_subir_av = boton(
             acc_av, "📷 Subir / Cambiar Foto", _subir_foto,
-            variante="primario", width=210, height=36, font=F_SMALL
+            variante="primario", width=210, height=34, font=F_SMALL
         )
         btn_subir_av.pack(side="left", padx=(0, 8))
         btn_quitar_av = boton(
             acc_av, "🗑 Quitar Foto", _quitar_foto,
-            variante="util", width=130, height=36, font=F_SMALL
+            variante="util", width=130, height=34, font=F_SMALL
         )
         btn_quitar_av.pack(side="left")
 
+        acc_bn = ctk.CTkFrame(t_perf, fg_color="transparent")
+        acc_bn.pack(fill="x", padx=14, pady=(2, 4))
+        btn_subir_bn = boton(
+            acc_bn, "🖼 Subir / Cambiar Portada", _subir_banner,
+            variante="neutro", width=210, height=34, font=F_SMALL
+        )
+        btn_subir_bn.pack(side="left", padx=(0, 8))
+        btn_quitar_bn = boton(
+            acc_bn, "🗑 Quitar Portada", _quitar_banner,
+            variante="util", width=130, height=34, font=F_SMALL
+        )
+        btn_quitar_bn.pack(side="left")
+
         info_seg = ctk.CTkFrame(t_perf, fg_color=P["surface"], corner_radius=10, border_width=1, border_color=P["borde"])
-        info_seg.pack(fill="x", padx=12, pady=(14, 6))
+        info_seg.pack(fill="x", padx=12, pady=(10, 6))
         ctk.CTkLabel(
             info_seg,
-            text="🔒 Privacidad de avatar: la imagen se recorta localmente a 192×192 px (≤ 60 KB), "
-                 "se valida por magic bytes en servidor y se borra al instante si la retiras o eliminas tu cuenta.",
+            text="🔒 Privacidad de perfil: la foto (192×192 px, ≤ 60 KB) y la portada (960×320 px, ≤ 165 KB) "
+                 "se comprimen localmente sin metadatos EXIF, se validan por magic bytes en servidor y se borran "
+                 "al instante si las retiras o eliminas tu cuenta.",
             font=F_CAPTION, text_color=P["texto_sec"], wraplength=600, justify="left", anchor="w"
         ).pack(fill="x", padx=14, pady=10)
 

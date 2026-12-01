@@ -258,6 +258,39 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
         except Exception:
             return None
 
+    def _decodificar_banner_ctk(
+        self,
+        banner_data: str | None,
+        width: int = 620,
+        height: int = 120,
+        radius: int = 10,
+        cache_key: str = "modal_banner",
+    ) -> ctk.CTkImage | None:
+        """Decodifica un Data URI base64 en un CTkImage panorámico con esquinas redondeadas."""
+        raw = str(banner_data or "").strip()
+        if not raw.startswith("data:image/") or ";base64," not in raw:
+            self._avatar_img_refs.pop(cache_key, None)
+            self._avatar_cache_sig.pop(cache_key, None)
+            return None
+        sig = (width, height, radius, raw)
+        if self._avatar_cache_sig.get(cache_key) == sig and cache_key in self._avatar_img_refs:
+            return self._avatar_img_refs[cache_key]
+        try:
+            b64 = raw.split(";base64,", 1)[1]
+            img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+            img = ImageOps.fit(img, (width * 2, height * 2), Image.Resampling.LANCZOS)
+            mask = Image.new("L", img.size, 0)
+            ImageDraw.Draw(mask).rounded_rectangle(
+                (0, 0, img.size[0] - 1, img.size[1] - 1), radius=radius * 2, fill=255
+            )
+            img.putalpha(mask)
+            ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=(width, height))
+            self._avatar_img_refs[cache_key] = ctk_img
+            self._avatar_cache_sig[cache_key] = sig
+            return ctk_img
+        except Exception:
+            return None
+
     def _mostrar_fondo(self, visible: bool):
         """Muestra el fondo fotográfico solo en pantallas de acceso; lo oculta en Dashboard/vistas."""
         if not self.bg_label:
