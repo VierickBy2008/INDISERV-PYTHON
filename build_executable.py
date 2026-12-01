@@ -40,6 +40,7 @@ HIDDEN_IMPORTS = [
     "core.hardware",
     "core.hardware_map",
     "core.legal",
+    "core.mantenimiento",
     "core.ui_theme",
     "ui",
     "ui.app_core",

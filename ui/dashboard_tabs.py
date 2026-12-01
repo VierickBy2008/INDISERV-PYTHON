@@ -10,7 +10,13 @@ import tkinter as tk
 import customtkinter as ctk
 
 from core.hardware import LectorHardware, calcular_health_score, _inferir_refrigeracion
-from core.diagnostico import EvaluadorTelemetria
+from core.diagnostico import EvaluadorTelemetria, generar_recomendaciones_upgrade
+from core.cloud_gateway import CloudGateway
+from core.mantenimiento import (
+    escanear_temporales_seguros,
+    limpiar_temporales_seguros,
+    benchmark_disco_rapido,
+)
 from core.ui_theme import (
     P,
     F_H2, F_H3, F_SMALL, F_CAPTION,
@@ -192,7 +198,7 @@ class DashboardMixin:
         )
         self.tabs_dashboard.pack(side="top", fill="both", expand=True, pady=(0, 4), padx=14)
 
-        for nombre in ("General", "CPU / RAM", "Gráficos", "Discos", "Red"):
+        for nombre in ("General", "CPU / RAM", "Gráficos", "Discos", "Red", "IA & Mantenimiento"):
             self.tabs_dashboard.add(nombre)
 
         # Renderizado diferido (lazy): solo construimos "General" al entrar y
@@ -218,6 +224,7 @@ class DashboardMixin:
             "Gráficos": self._tab_graficos,
             "Discos": self._tab_discos,
             "Red": self._tab_red,
+            "IA & Mantenimiento": self._tab_ia_mantenimiento,
         }
         fn = constructores.get(nombre)
         if fn:
@@ -865,3 +872,247 @@ class DashboardMixin:
             lambda: self._abrir_mapa_desde_vista("Adaptador de Red", self.pantalla_dashboard),
             variante="neutro", width=220, height=32, font=F_SMALL
         ).pack(side="left")
+
+    def _tab_ia_mantenimiento(self, tab, hw: dict):
+        """Pestaña unificada: Auditoría Forense IA Desktop + Asistente de Upgrades + Limpiador Seguro & Benchmark."""
+        scroll = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroll.pack(fill="both", expand=True, padx=6, pady=4)
+        habilitar_scroll_fluido(scroll)
+
+        # 1. AUDITORÍA FORENSE IA (DESKTOP PC/LAPTOP)
+        card_ia = tarjeta(scroll)
+        card_ia.pack(fill="x", padx=6, pady=(4, 8))
+        hdr_ia = ctk.CTkFrame(card_ia, fg_color="transparent")
+        hdr_ia.pack(fill="x", padx=14, pady=(10, 4))
+        overline(hdr_ia, "🤖 Auditoría Forense IA — Hardware PC / Laptop (Gemini + Heurística)", color=P["cian"]).pack(
+            side="left", fill="x", expand=True
+        )
+        lbl_ia_badge = Badge(hdr_ia, "Listo", tipo="info")
+        lbl_ia_badge.pack(side="right")
+
+        box_ia = ctk.CTkTextbox(card_ia, height=130, **estilo_textbox())
+        box_ia.pack(fill="x", padx=14, pady=(2, 8))
+        self._insertar_y_bloquear(
+            box_ia,
+            "Presiona 'Ejecutar Auditoría IA' para evaluar equilibrio CPU/RAM/GPU/SSD, cuellos de botella "
+            "y salud térmica mediante el motor analizar-dispositivo-ia (requiere sesión iniciada)."
+        )
+
+        def _correr_auditoria_ia():
+            tok = getattr(self, "_session_token", None)
+            if not tok:
+                toast(self, "Inicie sesión con su cuenta para usar Auditoría IA en la nube.", tipo="warn")
+                return
+            btn_ia.configure(state="disabled", text="Analizando con IA…")
+            lbl_ia_badge.set("Consultando…", tipo="warn")
+            score = calcular_health_score(hw)
+            particiones = hw.get("particiones") if isinstance(hw.get("particiones"), list) else []
+            disk_max = max((float(p.get("porcentaje") or 0) for p in particiones if isinstance(p, dict)), default=0.0)
+            payload_tel = {
+                "tipo_equipo": "laptop" if hw.get("bateria_presente") else "desktop",
+                "cpu": str(hw.get("cpu_nombre") or hw.get("cpu") or "CPU N/D")[:120],
+                "ram": f"{hw.get('ram_total_gb', '?')} GB ({hw.get('ram_tipo', 'DDR')})",
+                "gpu": str(hw.get("gpu_principal") or hw.get("gpu") or "GPU N/D")[:120],
+                "almacenamiento": str(hw.get("disco_principal") or "Disco N/D")[:120],
+                "placa_base": str(hw.get("placa_base") or "Placa Base")[:120],
+                "refrigeracion": _inferir_refrigeracion(hw),
+                "health_score": score,
+                "cpu_temp_c": self._num(hw.get("cpu_temp"), default=0.0) or None,
+                "ram_usage_pct": self._num(hw.get("ram_uso_pct"), default=0.0) or None,
+                "disk_usage_pct": round(disk_max, 1) or None,
+                "smart_status": str(hw.get("smart_estado") or "OK")[:60],
+                "os": str(hw.get("so") or "Windows")[:80],
+            }
+
+            def _bg():
+                res = CloudGateway.auditar_equipo_ia(tok, self._device_hash, payload_tel)
+
+                def _apply():
+                    if not box_ia.winfo_exists():
+                        return
+                    btn_ia.configure(state="normal", text="🤖 Ejecutar Auditoría IA")
+                    if res.get("error") or res.get("error_conexion"):
+                        lbl_ia_badge.set("Error", tipo="err")
+                        self._insertar_y_bloquear(
+                            box_ia,
+                            f"✖ {res.get('error') or res.get('error_conexion')}"
+                        )
+                        return
+                    verd = str(res.get("veredicto") or "Auditado")
+                    conf = res.get("confianza_pct", 80)
+                    orig = str(res.get("origen") or "ia").upper()
+                    tipo_b = "ok" if "Óptimo" in verd else ("err" if "Alerta" in verd else "warn")
+                    lbl_ia_badge.set(f"{verd} · {conf}%", tipo=tipo_b)
+                    lineas = [
+                        f"VEREDICTO [{orig}]: {verd} (Confianza: {conf}%)",
+                        f"EQUIPO: {res.get('nombre_comercial', 'PC / Laptop')}",
+                        "",
+                        f"RESUMEN: {res.get('resumen', '')}",
+                        "",
+                        "DESGLOSE POR SUBSISTEMA:",
+                    ]
+                    for c in (res.get("componentes") or []):
+                        if isinstance(c, dict):
+                            lineas.append(f"  • [{c.get('estado', 'OK')}] {c.get('parte', '')}: {c.get('detalle', '')}")
+                    if res.get("nota_fisica"):
+                        lineas += ["", f"NOTA FÍSICA: {res['nota_fisica']}"]
+                    self._insertar_y_bloquear(box_ia, "\n".join(lineas))
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        fila_ia = ctk.CTkFrame(card_ia, fg_color="transparent")
+        fila_ia.pack(fill="x", padx=14, pady=(0, 10))
+        btn_ia = boton(
+            fila_ia, "🤖 Ejecutar Auditoría IA", _correr_auditoria_ia,
+            variante="primario", width=210, height=34, font=F_SMALL
+        )
+        btn_ia.pack(side="left")
+
+        # 2. ASISTENTE DE UPGRADES DETERMINISTA
+        card_up = tarjeta(scroll)
+        card_up.pack(fill="x", padx=6, pady=(0, 8))
+        overline(card_up, "📈 Asistente de Upgrades Determinista (Basado en Telemetría Real)", color=P["primario"]).pack(
+            anchor="w", padx=14, pady=(10, 6)
+        )
+        hw_norm_up = {
+            "ram": {
+                "total_gb": self._num(hw.get("ram_total_gb"), default=0.0),
+                "porcentaje": self._num(hw.get("ram_uso_pct"), default=0.0),
+                "tipo": str(hw.get("ram_tipo") or "DDR4"),
+                "velocidad_mhz": str(hw.get("ram_velocidad") or ""),
+                "ranuras_totales": int(self._num(hw.get("ram_slots_totales"), default=0)),
+                "modulos": hw.get("ram_modulos") if isinstance(hw.get("ram_modulos"), list) else [],
+            },
+            "discos": hw.get("particiones") if isinstance(hw.get("particiones"), list) else [],
+            "cpu": {"temperatura_c": self._num(hw.get("cpu_temp"), default=0.0)},
+        }
+        recs = generar_recomendaciones_upgrade(hw_norm_up)
+        for rec in recs:
+            prio = rec.get("prioridad", "info")
+            b_col = P["rojo"] if prio == "alta" else (P["ambar"] if prio == "media" else P["primario"])
+            item_f = ctk.CTkFrame(
+                card_up, fg_color=P["card_alt"], corner_radius=8, border_width=1, border_color=b_col
+            )
+            item_f.pack(fill="x", padx=14, pady=3)
+            ctk.CTkLabel(
+                item_f,
+                text=f"[{prio.upper()}] {rec['componente']} — {rec['titulo']}",
+                font=F_SMALL,
+                text_color=P["texto"],
+                anchor="w",
+            ).pack(fill="x", padx=10, pady=(6, 1))
+            ctk.CTkLabel(
+                item_f,
+                text=rec["detalle"],
+                font=F_CAPTION,
+                text_color=P["texto_sec"],
+                anchor="w",
+                wraplength=760,
+                justify="left",
+            ).pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkFrame(card_up, height=6, fg_color="transparent").pack()
+
+        # 3. LIMPIADOR SEGURO DE TEMPORALES + BENCHMARK RÁPIDO DE DISCO
+        fila_herr = ctk.CTkFrame(scroll, fg_color="transparent")
+        fila_herr.pack(fill="x", padx=6, pady=(0, 8))
+        fila_herr.grid_columnconfigure(0, weight=1, uniform="mant")
+        fila_herr.grid_columnconfigure(1, weight=1, uniform="mant")
+
+        card_clean = tarjeta(fila_herr)
+        card_clean.grid(row=0, column=0, padx=(0, 5), sticky="nsew")
+        overline(card_clean, "🧹 Limpiador Seguro (Solo %TEMP% Usuario)", color=P["ambar"]).pack(
+            anchor="w", padx=12, pady=(10, 4)
+        )
+        lbl_clean_res = ctk.CTkLabel(
+            card_clean,
+            text="Escanea únicamente directorios temporales de usuario (rechaza symlinks y rutas de sistema).",
+            font=F_CAPTION, text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
+        )
+        lbl_clean_res.pack(fill="x", padx=12, pady=(0, 8))
+
+        def _escanear_temp():
+            lbl_clean_res.configure(text="Escaneando temporales seguros…", text_color=P["texto_sec"])
+
+            def _bg():
+                res = escanear_temporales_seguros()
+                self._post_ui(lambda: lbl_clean_res.winfo_exists() and lbl_clean_res.configure(
+                    text=f"Detectados {res['archivos']} archivo(s) temporales (~{res['mb']:.2f} MB) en rutas seguras de usuario.",
+                    text_color=P["cian"],
+                ))
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        def _limpiar_temp():
+            btn_clean_go.configure(state="disabled", text="Limpiando…")
+            lbl_clean_res.configure(text="Eliminando archivos temporales antiguos (>5 min)…", text_color=P["texto_sec"])
+
+            def _bg():
+                res = limpiar_temporales_seguros(min_edad_seg=300)
+
+                def _apply():
+                    if not lbl_clean_res.winfo_exists():
+                        return
+                    btn_clean_go.configure(state="normal", text="🧹 Limpiar Temporales")
+                    lbl_clean_res.configure(
+                        text=f"✔ Liberados {res['mb_liberados']:.2f} MB ({res['eliminados']} borrados, {res['omitidos']} omitidos/en uso).",
+                        text_color=P["primario"],
+                    )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        btn_c_row = ctk.CTkFrame(card_clean, fg_color="transparent")
+        btn_c_row.pack(fill="x", padx=12, pady=(0, 10))
+        boton(btn_c_row, "🔍 Escanear", _escanear_temp, variante="neutro", width=115, height=32, font=F_SMALL).pack(
+            side="left", padx=(0, 6)
+        )
+        btn_clean_go = boton(
+            btn_c_row, "🧹 Limpiar Temporales", _limpiar_temp, variante="primario", width=165, height=32, font=F_SMALL
+        )
+        btn_clean_go.pack(side="left")
+
+        card_bench = tarjeta(fila_herr)
+        card_bench.grid(row=0, column=1, padx=(5, 0), sticky="nsew")
+        overline(card_bench, "⚡ Benchmark Rápido de Disco (32 MB)", color=P["violeta"]).pack(
+            anchor="w", padx=12, pady=(10, 4)
+        )
+        lbl_bench_res = ctk.CTkLabel(
+            card_bench,
+            text="Mide velocidad secuencial real de escritura (con fsync) y lectura, eliminando el archivo temporal al finalizar.",
+            font=F_CAPTION, text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
+        )
+        lbl_bench_res.pack(fill="x", padx=12, pady=(0, 8))
+
+        def _correr_bench():
+            btn_bench_go.configure(state="disabled", text="Midiendo disco…")
+            lbl_bench_res.configure(text="Escribiendo y leyendo 32 MB en disco…", text_color=P["texto_sec"])
+
+            def _bg():
+                res = benchmark_disco_rapido(tamano_mb=32)
+
+                def _apply():
+                    if not lbl_bench_res.winfo_exists():
+                        return
+                    btn_bench_go.configure(state="normal", text="⚡ Medir Velocidad Disco")
+                    if res.get("ok"):
+                        lbl_bench_res.configure(
+                            text=f"✔ Escritura: {res['write_mb_s']} MB/s  ·  Lectura: {res['read_mb_s']} MB/s\n"
+                                 f"Perfil: {res['perfil']} (temporal eliminado).",
+                            text_color=P["primario"],
+                        )
+                    else:
+                        lbl_bench_res.configure(text=f"✖ {res.get('error', 'Error en benchmark')}", text_color=P["rojo"])
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        btn_b_row = ctk.CTkFrame(card_bench, fg_color="transparent")
+        btn_b_row.pack(fill="x", padx=12, pady=(0, 10))
+        btn_bench_go = boton(
+            btn_b_row, "⚡ Medir Velocidad Disco", _correr_bench, variante="azul", width=190, height=32, font=F_SMALL
+        )
+        btn_bench_go.pack(side="left")

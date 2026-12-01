@@ -5,6 +5,7 @@ ui/modales.py — Modales flotantes (Gemelo 3D, Reporte Final, Privacidad, Flota
 from __future__ import annotations
 
 import base64
+import html as _html
 import io
 import json
 import os
@@ -389,12 +390,40 @@ class ModalesMixin:
 
         tabs = ctk.CTkTabview(card, **estilo_tabview())
         tabs.pack(fill="both", expand=True, padx=14, pady=(2, 12))
-        for tname in ("Perfil y Foto", "Equipos Confiables", "Cambiar Contraseña", "Eliminar Cuenta"):
+        for tname in ("Perfil y Foto", "Perfil Vivo y Tienda", "Equipos Confiables", "Cambiar Contraseña", "Eliminar Cuenta"):
             tabs.add(tname)
+
+        _THEME_BORDERS = {
+            "theme_emerald": P["primario"],
+            "theme_cyan_quantum": P["cian"],
+            "theme_amber_overclock": P["ambar"],
+            "theme_crimson_rog": P["rojo"],
+            "theme_violet_lab": P["violeta"],
+            "theme_gold_exec": P["ambar"],
+        }
+        _STATUS_LABELS = {
+            "online": "🟢 En línea",
+            "available": "🔵 Disponible",
+            "diagnosing": "🟡 En diagnóstico",
+            "lab": "🟣 En laboratorio",
+            "busy": "🔴 Ocupado",
+        }
+        _BADGE_LABELS = {
+            "badge_none": "",
+            "badge_founding": "★ FOUNDER",
+            "badge_supporter": "✦ SUPPORTER",
+            "badge_lab_edition": "◈ LAB ED.",
+        }
 
         # ── TAB 1: PERFIL Y FOTO ───────────────────────────────────────────────
         t_perf = tabs.tab("Perfil y Foto")
-        fila_av = ctk.CTkFrame(t_perf, fg_color=P["surface"], corner_radius=12, border_width=1, border_color=P["borde"])
+        fila_av = ctk.CTkFrame(
+            t_perf,
+            fg_color=P["surface"],
+            corner_radius=12,
+            border_width=2,
+            border_color=_THEME_BORDERS.get(str(info.get("equipped_theme") or "theme_emerald"), P["borde"]),
+        )
         fila_av.pack(fill="x", padx=12, pady=(10, 6))
 
         lbl_banner = ctk.CTkLabel(
@@ -436,6 +465,24 @@ class ModalesMixin:
             font=F_CAPTION, text_color=P["texto_sec"], anchor="w"
         )
         lbl_stats.pack(fill="x")
+        lbl_live_meta = ctk.CTkLabel(
+            col_datos,
+            text=_STATUS_LABELS.get(str(info.get("operator_status") or "online"), "🟢 En línea"),
+            font=F_CAPTION,
+            text_color=P["primario"],
+            anchor="w",
+        )
+        lbl_live_meta.pack(fill="x", pady=(3, 0))
+        lbl_bio_view = ctk.CTkLabel(
+            col_datos,
+            text=str(info.get("bio") or ""),
+            font=F_CAPTION,
+            text_color=P["texto_dim"],
+            anchor="w",
+            wraplength=460,
+            justify="left",
+        )
+        lbl_bio_view.pack(fill="x", pady=(2, 0))
 
         lbl_av_msg = ctk.CTkLabel(t_perf, text="", font=F_SMALL, text_color=P["texto_sec"])
         lbl_av_msg.pack(anchor="w", padx=16, pady=(4, 4))
@@ -466,6 +513,8 @@ class ModalesMixin:
         _pintar_avatar_modal(info.get("avatar_data"))
         _pintar_banner_modal(info.get("banner_data"))
 
+        _sync_vivo_cbs: list = []
+
         def _cargar_perfil_bg():
             res = CloudGateway.obtener_perfil_cuenta(tok, self._device_hash)
 
@@ -480,16 +529,41 @@ class ModalesMixin:
                         "nickname": u.get("nickname") or "Operador",
                         "avatar_data": u.get("avatar_data"),
                         "banner_data": u.get("banner_data"),
+                        "bio": u.get("bio") or "",
+                        "operator_status": u.get("operator_status") or "online",
+                        "public_profile_enabled": bool(u.get("public_profile_enabled")),
+                        "public_slug": u.get("public_slug") or "",
+                        "equipped_frame": u.get("equipped_frame") or "frame_none",
+                        "equipped_overlay": u.get("equipped_overlay") or "overlay_none",
+                        "equipped_theme": u.get("equipped_theme") or "theme_emerald",
+                        "equipped_badge": u.get("equipped_badge") or "badge_none",
+                        "plan_tier": u.get("plan_tier") or "free",
+                        "owned_items": u.get("owned_items") if isinstance(u.get("owned_items"), list) else [],
                     })
-                    lbl_nick.configure(text=self.usuario_activo_info["nickname"])
+                    nick_show = self.usuario_activo_info["nickname"]
+                    if self.usuario_activo_info["plan_tier"] == "pro":
+                        nick_show = f"{nick_show}  [PRO ✓]"
+                    lbl_nick.configure(text=nick_show)
                     lbl_correo.configure(text=self.usuario_activo_info["correo"])
                     lbl_stats.configure(
                         text=f"Dispositivos confiables: {u.get('dispositivos_confiables', 0)}   ·   "
                              f"Tickets guardados: {u.get('tickets_count', 0)}"
                     )
+                    st_txt = _STATUS_LABELS.get(self.usuario_activo_info["operator_status"], "🟢 En línea")
+                    bg_txt = _BADGE_LABELS.get(self.usuario_activo_info["equipped_badge"], "")
+                    lbl_live_meta.configure(text=f"{st_txt}   {bg_txt}".strip())
+                    lbl_bio_view.configure(text=self.usuario_activo_info["bio"] or "Sin biografía configurada.")
+                    fila_av.configure(
+                        border_color=_THEME_BORDERS.get(self.usuario_activo_info["equipped_theme"], P["borde"])
+                    )
                     _pintar_avatar_modal(u.get("avatar_data"))
                     _pintar_banner_modal(u.get("banner_data"))
                     self._refrescar_avatar_topbar()
+                    for _cb in _sync_vivo_cbs:
+                        try:
+                            _cb()
+                        except Exception:
+                            pass
                 elif res.get("session_expired"):
                     lbl_stats.configure(text="⚠ Tu sesión de 15 min expiró. Vuelve a iniciar sesión.", text_color=COLOR_ERR)
 
@@ -658,6 +732,364 @@ class ModalesMixin:
                  "al instante si las retiras o eliminas tu cuenta.",
             font=F_CAPTION, text_color=P["texto_sec"], wraplength=600, justify="left", anchor="w"
         ).pack(fill="x", padx=14, pady=10)
+
+        # ── TAB 1B: PERFIL VIVO Y TIENDA COSMÉTICA ────────────────────────────
+        t_vivo = tabs.tab("Perfil Vivo y Tienda")
+        scroll_vivo = ctk.CTkScrollableFrame(t_vivo, fg_color=P["bg"], corner_radius=10)
+        scroll_vivo.pack(fill="both", expand=True, padx=10, pady=(6, 8))
+        habilitar_scroll_fluido(scroll_vivo)
+
+        sec_ident = ctk.CTkFrame(
+            scroll_vivo, fg_color=P["surface"], corner_radius=10, border_width=1, border_color=P["borde"]
+        )
+        sec_ident.pack(fill="x", padx=6, pady=(6, 8))
+        ctk.CTkLabel(
+            sec_ident, text="✨ Identidad de Perfil Vivo (Independiente del Visor 3D)",
+            font=F_H3, text_color=P["cian"], anchor="w"
+        ).pack(fill="x", padx=12, pady=(10, 4))
+
+        fila_nick_st = ctk.CTkFrame(sec_ident, fg_color="transparent")
+        fila_nick_st.pack(fill="x", padx=12, pady=(2, 4))
+
+        col_nk = ctk.CTkFrame(fila_nick_st, fg_color="transparent")
+        col_nk.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkLabel(col_nk, text="Alias / Nickname", font=F_CAPTION, text_color=P["texto_sec"], anchor="w").pack(fill="x")
+        ent_vivo_nick = ctk.CTkEntry(col_nk, **estilo_entry())
+        ent_vivo_nick.pack(fill="x", pady=(2, 0))
+        ent_vivo_nick.insert(0, str(info.get("nickname") or ""))
+
+        col_st = ctk.CTkFrame(fila_nick_st, fg_color="transparent")
+        col_st.pack(side="left", width=200)
+        ctk.CTkLabel(col_st, text="Estado en vivo", font=F_CAPTION, text_color=P["texto_sec"], anchor="w").pack(fill="x")
+        _status_opts = ["online", "available", "diagnosing", "lab", "busy"]
+        var_vivo_status = ctk.StringVar(value=str(info.get("operator_status") or "online"))
+        opt_status = ctk.CTkOptionMenu(
+            col_st,
+            values=_status_opts,
+            variable=var_vivo_status,
+            fg_color=P["card_alt"],
+            button_color=P["borde_fuerte"],
+            button_hover_color=P["cian"],
+            text_color=P["texto"],
+            font=F_SMALL,
+            width=185,
+        )
+        opt_status.pack(fill="x", pady=(2, 0))
+
+        ctk.CTkLabel(
+            sec_ident, text="Biografía / Especialidad (máx. 160 caracteres)",
+            font=F_CAPTION, text_color=P["texto_sec"], anchor="w"
+        ).pack(fill="x", padx=12, pady=(4, 2))
+        ent_vivo_bio = ctk.CTkEntry(sec_ident, placeholder_text="Ej. Especialista en diagnóstico de hardware · Lima", **estilo_entry())
+        ent_vivo_bio.pack(fill="x", padx=12, pady=(0, 6))
+        if info.get("bio"):
+            ent_vivo_bio.insert(0, str(info.get("bio")))
+
+        fila_pub = ctk.CTkFrame(sec_ident, fg_color="transparent")
+        fila_pub.pack(fill="x", padx=12, pady=(2, 6))
+        var_pub_on = ctk.BooleanVar(value=bool(info.get("public_profile_enabled")))
+        chk_pub = ctk.CTkCheckBox(
+            fila_pub,
+            text="Activar Tarjeta Pública (?operador=slug · solo identidad visual, sin PII)",
+            variable=var_pub_on,
+            font=F_CAPTION,
+            text_color=P["texto"],
+        )
+        chk_pub.pack(side="left", padx=(0, 8))
+
+        fila_slug = ctk.CTkFrame(sec_ident, fg_color="transparent")
+        fila_slug.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkLabel(fila_slug, text="Slug @", font=F_SMALL, text_color=P["texto_sec"]).pack(side="left", padx=(0, 6))
+        ent_vivo_slug = ctk.CTkEntry(fila_slug, placeholder_text="tu-alias-publico", width=210, **estilo_entry())
+        ent_vivo_slug.pack(side="left", padx=(0, 10))
+        if info.get("public_slug"):
+            ent_vivo_slug.insert(0, str(info.get("public_slug")))
+
+        lbl_vivo_msg = ctk.CTkLabel(sec_ident, text="", font=F_CAPTION, text_color=P["texto_sec"], anchor="w")
+        lbl_vivo_msg.pack(fill="x", padx=12, pady=(0, 8))
+
+        def _guardar_perfil_vivo():
+            btn_save_vivo.configure(state="disabled", text="Guardando…")
+            lbl_vivo_msg.configure(text="Sincronizando con Supabase…", text_color=P["texto_sec"])
+            nk = ent_vivo_nick.get().strip()
+            bi = ent_vivo_bio.get().strip()[:160]
+            st = var_vivo_status.get().strip()
+            pu = bool(var_pub_on.get())
+            sl = ent_vivo_slug.get().strip().lower()
+
+            def _bg():
+                res = CloudGateway.actualizar_perfil_vivo(
+                    tok,
+                    self._device_hash,
+                    nickname=nk or None,
+                    bio=bi,
+                    operator_status=st,
+                    public_profile_enabled=pu,
+                    public_slug=sl,
+                )
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    btn_save_vivo.configure(state="normal", text="💾 Guardar Perfil Vivo")
+                    if res.get("ok") and res.get("profile"):
+                        pr = res["profile"]
+                        self.usuario_activo_info.update({
+                            "nickname": pr.get("nickname") or self.usuario_activo_info.get("nickname"),
+                            "bio": pr.get("bio") or "",
+                            "operator_status": pr.get("operator_status") or "online",
+                            "public_profile_enabled": bool(pr.get("public_profile_enabled")),
+                            "public_slug": pr.get("public_slug") or "",
+                        })
+                        lbl_nick.configure(text=self.usuario_activo_info["nickname"])
+                        lbl_live_meta.configure(
+                            text=f"{_STATUS_LABELS.get(self.usuario_activo_info['operator_status'], '🟢 En línea')}   "
+                                 f"{_BADGE_LABELS.get(self.usuario_activo_info.get('equipped_badge', 'badge_none'), '')}".strip()
+                        )
+                        lbl_bio_view.configure(text=self.usuario_activo_info["bio"] or "Sin biografía configurada.")
+                        lbl_vivo_msg.configure(text="✔ Perfil vivo actualizado en la nube.", text_color=COLOR_OK)
+                    else:
+                        lbl_vivo_msg.configure(
+                            text=f"✖ {res.get('error') or res.get('error_conexion') or 'No se pudo guardar.'}",
+                            text_color=COLOR_ERR,
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        btn_save_vivo = boton(
+            fila_slug, "💾 Guardar Perfil Vivo", _guardar_perfil_vivo,
+            variante="primario", width=180, height=32, font=F_SMALL
+        )
+        btn_save_vivo.pack(side="right")
+
+        # ── SECCIÓN TIENDA COSMÉTICA Y VESTIDOR ───────────────────────────────
+        sec_store = ctk.CTkFrame(
+            scroll_vivo, fg_color=P["surface"], corner_radius=10, border_width=1, border_color=P["borde"]
+        )
+        sec_store.pack(fill="x", padx=6, pady=(0, 8))
+        st_hdr = ctk.CTkFrame(sec_store, fg_color="transparent")
+        st_hdr.pack(fill="x", padx=12, pady=(10, 4))
+        ctk.CTkLabel(
+            st_hdr, text="🛍 Tienda Cosmética y Vestidor (Sin puntos gratis · Validado en servidor)",
+            font=F_H3, text_color=P["ambar"], anchor="w"
+        ).pack(side="left", fill="x", expand=True)
+
+        lbl_store_msg = ctk.CTkLabel(sec_store, text="Cargando catálogo cosmético…", font=F_CAPTION, text_color=P["texto_sec"], anchor="w")
+        lbl_store_msg.pack(fill="x", padx=12, pady=(0, 4))
+
+        box_store_items = ctk.CTkFrame(sec_store, fg_color="transparent")
+        box_store_items.pack(fill="x", padx=10, pady=(0, 8))
+
+        _cat_to_field = {
+            "frame": "equipped_frame",
+            "overlay": "equipped_overlay",
+            "theme": "equipped_theme",
+            "badge": "equipped_badge",
+        }
+
+        def _equipar_cosmetico(item_row: dict):
+            cat = str(item_row.get("category") or "")
+            field = _cat_to_field.get(cat)
+            if not field:
+                return
+            item_label = item_row.get("nombre") or item_row.get("name") or item_row.get("item_id")
+            lbl_store_msg.configure(text=f"Equipando {item_label}…", text_color=P["texto_sec"])
+
+            def _bg():
+                res = CloudGateway.actualizar_perfil_vivo(
+                    tok,
+                    self._device_hash,
+                    **{field: str(item_row.get("item_id"))},
+                )
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    if res.get("ok") and res.get("profile"):
+                        pr = res["profile"]
+                        self.usuario_activo_info.update({
+                            "equipped_frame": pr.get("equipped_frame") or "frame_none",
+                            "equipped_overlay": pr.get("equipped_overlay") or "overlay_none",
+                            "equipped_theme": pr.get("equipped_theme") or "theme_emerald",
+                            "equipped_badge": pr.get("equipped_badge") or "badge_none",
+                        })
+                        fila_av.configure(
+                            border_color=_THEME_BORDERS.get(self.usuario_activo_info["equipped_theme"], P["borde"])
+                        )
+                        lbl_live_meta.configure(
+                            text=f"{_STATUS_LABELS.get(self.usuario_activo_info.get('operator_status', 'online'), '🟢 En línea')}   "
+                                 f"{_BADGE_LABELS.get(self.usuario_activo_info['equipped_badge'], '')}".strip()
+                        )
+                        lbl_store_msg.configure(text=f"✔ Equipado: {item_label}.", text_color=COLOR_OK)
+                        _cargar_tienda_bg()
+                    else:
+                        lbl_store_msg.configure(
+                            text=f"✖ {res.get('error') or 'Cosmético bloqueado.'}",
+                            text_color=COLOR_ERR,
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        def _cargar_tienda_bg():
+            def _bg():
+                res = CloudGateway.obtener_catalogo_tienda(tok, self._device_hash)
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    for w in box_store_items.winfo_children():
+                        w.destroy()
+                    if not res.get("ok"):
+                        lbl_store_msg.configure(
+                            text=f"⚠ {res.get('error') or res.get('error_conexion') or 'Catálogo no disponible aún.'}",
+                            text_color=P["ambar"],
+                        )
+                        return
+                    items = res.get("catalog") if isinstance(res.get("catalog"), list) else []
+                    owned = set(res.get("owned_items") or [])
+                    tier = str(res.get("plan_tier") or "free")
+                    self.usuario_activo_info["owned_items"] = list(owned)
+                    self.usuario_activo_info["plan_tier"] = tier
+                    lbl_store_msg.configure(
+                        text=f"Plan actual: {tier.upper()} · Cosméticos desbloqueados: {len(owned)} · Catálogo: {len(items)} ítems.",
+                        text_color=P["texto_sec"],
+                    )
+                    for it in items:
+                        iid = str(it.get("item_id") or "")
+                        cat = str(it.get("category") or "")
+                        price_c = int(it.get("price_cents") or 0)
+                        is_free = price_c <= 0
+                        is_owned = is_free or (iid in owned) or (cat == "pro_pass" and tier == "pro")
+                        field = _cat_to_field.get(cat)
+                        is_eq = bool(field and self.usuario_activo_info.get(field) == iid)
+
+                        row = ctk.CTkFrame(
+                            box_store_items,
+                            fg_color=P["card_alt"],
+                            corner_radius=8,
+                            border_width=1,
+                            border_color=P["primario"] if is_eq else P["borde"],
+                        )
+                        row.pack(fill="x", pady=3)
+                        info_col = ctk.CTkFrame(row, fg_color="transparent")
+                        info_col.pack(side="left", fill="x", expand=True, padx=10, pady=6)
+                        precio_txt = "Incluido" if is_free else f"S/ {price_c / 100:.2f}"
+                        ctk.CTkLabel(
+                            info_col,
+                            text=f"[{cat.upper()}] {it.get('nombre') or it.get('name') or iid}  ·  {precio_txt}",
+                            font=F_SMALL,
+                            text_color=P["texto"],
+                            anchor="w",
+                        ).pack(fill="x")
+                        ctk.CTkLabel(
+                            info_col,
+                            text=str(it.get("descripcion") or it.get("description") or ""),
+                            font=F_CAPTION,
+                            text_color=P["texto_dim"],
+                            anchor="w",
+                            wraplength=430,
+                            justify="left",
+                        ).pack(fill="x")
+
+                        if cat == "pro_pass":
+                            estado_lbl = "✔ PRO ACTIVO" if is_owned else "🔒 Canje / Pago"
+                            ctk.CTkLabel(
+                                row, text=estado_lbl, font=F_CAPTION,
+                                text_color=COLOR_OK if is_owned else P["ambar"]
+                            ).pack(side="right", padx=12)
+                        elif is_owned:
+                            boton(
+                                row,
+                                "✔ Equipado" if is_eq else "Equipar",
+                                (lambda _it=it: _equipar_cosmetico(_it)),
+                                variante="util" if is_eq else "primario",
+                                width=96,
+                                height=28,
+                                font=F_CAPTION,
+                            ).pack(side="right", padx=10)
+                        else:
+                            ctk.CTkLabel(
+                                row, text=f"🔒 {precio_txt}", font=F_CAPTION, text_color=P["ambar"]
+                            ).pack(side="right", padx=12)
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        boton(
+            st_hdr, "🔄 Actualizar", _cargar_tienda_bg,
+            variante="util", width=105, height=26, font=F_CAPTION
+        ).pack(side="right")
+
+        # ── CANJE DE VOUCHER ÚNICO ────────────────────────────────────────────
+        sec_vouch = ctk.CTkFrame(
+            scroll_vivo, fg_color=P["surface"], corner_radius=10, border_width=1, border_color=P["borde"]
+        )
+        sec_vouch.pack(fill="x", padx=6, pady=(0, 8))
+        ctk.CTkLabel(
+            sec_vouch, text="🎟 Canjear Código de Compra / Voucher Único",
+            font=F_H3, text_color=P["primario"], anchor="w"
+        ).pack(fill="x", padx=12, pady=(10, 4))
+        fila_vc = ctk.CTkFrame(sec_vouch, fg_color="transparent")
+        fila_vc.pack(fill="x", padx=12, pady=(0, 6))
+        ent_vouch = ctk.CTkEntry(fila_vc, placeholder_text="IND-XXXX-XXXX-XXXX-XXXX", **estilo_entry())
+        ent_vouch.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        lbl_vc_msg = ctk.CTkLabel(sec_vouch, text="", font=F_CAPTION, text_color=P["texto_sec"], anchor="w")
+        lbl_vc_msg.pack(fill="x", padx=12, pady=(0, 8))
+
+        def _canjear_codigo():
+            code = ent_vouch.get().strip().upper()
+            if len(code) < 8:
+                lbl_vc_msg.configure(text="✖ Ingresa un código de voucher válido.", text_color=COLOR_ERR)
+                return
+            btn_vc.configure(state="disabled", text="Validando…")
+            lbl_vc_msg.configure(text="Verificando código HMAC en servidor…", text_color=P["texto_sec"])
+
+            def _bg():
+                res = CloudGateway.canjear_voucher(tok, self._device_hash, code)
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    btn_vc.configure(state="normal", text="Canjear")
+                    if res.get("ok"):
+                        ent_vouch.delete(0, "end")
+                        lbl_vc_msg.configure(
+                            text=f"✔ Desbloqueado permanentemente: {res.get('nombre') or res.get('item_name') or res.get('item_id')}.",
+                            text_color=COLOR_OK,
+                        )
+                        _cargar_tienda_bg()
+                    else:
+                        lbl_vc_msg.configure(
+                            text=f"✖ {res.get('error') or res.get('error_conexion') or 'Código inválido o ya usado.'}",
+                            text_color=COLOR_ERR,
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        btn_vc = boton(fila_vc, "Canjear", _canjear_codigo, variante="primario", width=110, height=32, font=F_SMALL)
+        btn_vc.pack(side="right")
+
+        def _sincronizar_campos_vivo():
+            if not v.winfo_exists():
+                return
+            ent_vivo_nick.delete(0, "end")
+            ent_vivo_nick.insert(0, str(self.usuario_activo_info.get("nickname") or ""))
+            ent_vivo_bio.delete(0, "end")
+            ent_vivo_bio.insert(0, str(self.usuario_activo_info.get("bio") or ""))
+            var_vivo_status.set(str(self.usuario_activo_info.get("operator_status") or "online"))
+            var_pub_on.set(bool(self.usuario_activo_info.get("public_profile_enabled")))
+            ent_vivo_slug.delete(0, "end")
+            ent_vivo_slug.insert(0, str(self.usuario_activo_info.get("public_slug") or ""))
+
+        _sync_vivo_cbs.append(_sincronizar_campos_vivo)
+        _cargar_tienda_bg()
 
         # ── TAB 2: EQUIPOS CONFIABLES (VERIFICAR Y REVOCAR) ───────────────────
         t_dev = tabs.tab("Equipos Confiables")
@@ -1210,8 +1642,21 @@ class ModalesMixin:
 
             unicos = {f"{_tipo_item(x)}::{_modelo_item(x).lower()}" for x in filas}
             alertas_tot = sum(1 for x in filas if int(x.get("health_score", 100) or 0) < 80 or bool((x.get("specs_json") or {}).get("errores_detectados")))
+            crit_tot = sum(1 for x in filas if int(x.get("health_score", 100) or 0) < 55)
+            avg_h = round(sum(int(x.get("health_score", 100) or 0) for x in filas) / len(filas)) if filas else 100
+            n_pc = sum(1 for x in filas if _tipo_item(x) == "PC")
+            n_lap = sum(1 for x in filas if _tipo_item(x) == "Laptop")
+            n_tel = sum(1 for x in filas if _tipo_item(x) == "Teléfono")
+            fallas_freq: dict[str, int] = {}
+            for x in filas:
+                for er in ((x.get("specs_json") or {}).get("errores_detectados") or []):
+                    if isinstance(er, dict):
+                        ar = str(er.get("area") or "General").strip()
+                        fallas_freq[ar] = fallas_freq.get(ar, 0) + 1
+            top_f = max(fallas_freq.items(), key=lambda kv: kv[1])[0] if fallas_freq else "Sin fallas"
             lbl_resumen.configure(
-                text=f"Flota: {len(filas)} reportes · {len(unicos)} equipos distintos · {alertas_tot} con alertas  |  Mostrando {len(filtradas)}"
+                text=f"📊 Flota: {len(filas)} reportes ({n_pc} PC · {n_lap} Lap · {n_tel} Tel) · {len(unicos)} equipos · "
+                     f"Salud prom. {avg_h}/100 · {alertas_tot} alertas ({crit_tot} crít.) · Falla top: {top_f}  |  Mostrando {len(filtradas)}"
             )
 
             if not filtradas:
@@ -1282,11 +1727,57 @@ class ModalesMixin:
 
                     st_val = str(item.get("share_token") or "").strip()
                     url_3d = f"https://indiserv-web3d.vercel.app/?ticket={t_id}" + (f"#st={st_val}" if st_val else "")
+
+                    def _exportar_html_pdf(_it=item, _u=url_3d, _tid=t_id, _eq=equipo, _sc=score):
+                        try:
+                            base_dir = os.path.join(os.path.expanduser("~"), "Reportes_IndiServ")
+                            os.makedirs(base_dir, exist_ok=True)
+                            safe_id = "".join(c for c in str(_tid) if c.isalnum() or c in "-_")[:48] or "ticket"
+                            out_path = os.path.join(base_dir, f"Reporte_{safe_id}.html")
+                            uinfo = getattr(self, "usuario_activo_info", {}) or {}
+                            pro_hdr = ""
+                            if str(uinfo.get("plan_tier") or "").lower() == "pro":
+                                pro_hdr = (
+                                    f"<div style='background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:10px;margin-bottom:14px'>"
+                                    f"<strong>OPERADOR PRO VERIFICADO:</strong> {_html.escape(str(uinfo.get('nickname') or 'Operador'))}"
+                                    f" — {_html.escape(str(uinfo.get('bio') or ''))}</div>"
+                                )
+                            doc_html = (
+                                "<!doctype html><html lang='es'><head><meta charset='utf-8'/>"
+                                f"<title>Reporte {_html.escape(str(_tid))} — IndiServ Analytica</title>"
+                                "<style>body{font-family:Segoe UI,sans-serif;margin:28px;color:#0f172a;font-size:13px}"
+                                ".box{border:1px solid #cbd5e1;border-radius:10px;padding:12px;margin:10px 0;background:#f8fafc}"
+                                "@media print{button{display:none}}</style></head><body>"
+                                f"<h1>IndiServ Analytica — Reporte Técnico {_html.escape(str(_tid))}</h1>"
+                                f"<p>Equipo: <strong>{_html.escape(str(_eq))}</strong> · Salud Global: <strong>{_sc}/100</strong></p>"
+                                f"{pro_hdr}"
+                                f"<div class='box'><strong>CPU:</strong> {_html.escape(str(_it.get('cpu') or 'N/D'))}<br/>"
+                                f"<strong>RAM:</strong> {_html.escape(str(_it.get('ram') or 'N/D'))}<br/>"
+                                f"<strong>GPU:</strong> {_html.escape(str(_it.get('gpu') or 'N/D'))}<br/>"
+                                f"<strong>Almacenamiento:</strong> {_html.escape(str(_it.get('almacenamiento') or 'N/D'))}</div>"
+                                f"<div class='box'><strong>Diagnóstico:</strong> {_html.escape(str(_it.get('diagnostico') or 'Sin hallazgos críticos.'))}<br/><br/>"
+                                f"<strong>Solución:</strong> {_html.escape(str(_it.get('solucion') or 'Operación nominal.'))}</div>"
+                                f"<p>Visor 3D interactivo: <a href='{_html.escape(_u)}'>{_html.escape(_u)}</a></p>"
+                                "<button onclick='window.print()'>Imprimir / Guardar PDF</button>"
+                                "</body></html>"
+                            )
+                            with open(out_path, "w", encoding="utf-8") as fh:
+                                fh.write(doc_html)
+                            webbrowser.open(f"file:///{out_path.replace(os.sep, '/')}")
+                            toast(self, f"Reporte imprimible PDF/HTML generado: {os.path.basename(out_path)}", tipo="ok")
+                        except Exception as exc:
+                            toast(self, f"No se pudo exportar el reporte: {exc}", tipo="err")
+
                     boton(
                         fila, "Abrir Reporte 3D",
                         lambda u=url_3d: webbrowser.open(u),
-                        variante="primario", width=124, height=30, font=F_SMALL
-                    ).pack(side="right", padx=10, pady=8)
+                        variante="primario", width=116, height=30, font=F_SMALL
+                    ).pack(side="right", padx=(4, 10), pady=8)
+                    boton(
+                        fila, "📄 PDF",
+                        _exportar_html_pdf,
+                        variante="util", width=64, height=30, font=F_CAPTION
+                    ).pack(side="right", padx=(6, 0), pady=8)
 
         def _cerrar_modal():
             try:

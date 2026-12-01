@@ -1317,3 +1317,123 @@ class CloudGateway:
         if op_res.get("ok") and op_res.get("requiere_dni"):
             op_res["oauth_access_token"] = access_token
         return op_res
+
+    @staticmethod
+    def actualizar_perfil_vivo(
+        session_token: str,
+        device_hash: str,
+        nickname: str | None = None,
+        bio: str | None = None,
+        operator_status: str | None = None,
+        public_profile_enabled: bool | None = None,
+        public_slug: str | None = None,
+        equipped_frame: str | None = None,
+        equipped_overlay: str | None = None,
+        equipped_theme: str | None = None,
+        equipped_badge: str | None = None,
+    ) -> dict:
+        """Actualiza Perfil Vivo y/o cosméticos equipados (validados en servidor contra user_entitlements)."""
+        payload: dict = {
+            "action": "profile_update_live",
+            "session_token": str(session_token or ""),
+            "device_hash": str(device_hash or ""),
+        }
+        if nickname is not None:
+            payload["nickname"] = str(nickname).strip()
+        if bio is not None:
+            payload["bio"] = str(bio).strip()
+        if operator_status is not None:
+            payload["operator_status"] = str(operator_status).strip()
+        if public_profile_enabled is not None:
+            payload["public_profile_enabled"] = bool(public_profile_enabled)
+        if public_slug is not None:
+            payload["public_slug"] = str(public_slug).strip().lower()
+        if equipped_frame is not None:
+            payload["equipped_frame"] = str(equipped_frame).strip()
+        if equipped_overlay is not None:
+            payload["equipped_overlay"] = str(equipped_overlay).strip()
+        if equipped_theme is not None:
+            payload["equipped_theme"] = str(equipped_theme).strip()
+        if equipped_badge is not None:
+            payload["equipped_badge"] = str(equipped_badge).strip()
+        return CloudGateway._auth_otp_post(payload)
+
+    @staticmethod
+    def obtener_catalogo_tienda(session_token: str, device_hash: str) -> dict:
+        """Obtiene el catálogo cosmético activo, ítems desbloqueados del usuario y plan_tier."""
+        return CloudGateway._auth_otp_post({
+            "action": "store_get_catalog",
+            "session_token": str(session_token or ""),
+            "device_hash": str(device_hash or ""),
+        })
+
+    @staticmethod
+    def canjear_voucher(session_token: str, device_hash: str, code: str) -> dict:
+        """Canjea un voucher único emitido tras compra verificada (HMAC-SHA256 en servidor)."""
+        return CloudGateway._auth_otp_post({
+            "action": "store_redeem_voucher",
+            "session_token": str(session_token or ""),
+            "device_hash": str(device_hash or ""),
+            "code": str(code or "").strip().upper(),
+        })
+
+    @staticmethod
+    def emitir_voucher_admin(
+        session_token: str,
+        device_hash: str,
+        item_id: str,
+        note: str = "",
+        expires_days: int = 30,
+    ) -> dict:
+        """Emite un código de voucher único (exclusivo para rol='admin')."""
+        return CloudGateway._auth_otp_post({
+            "action": "admin_issue_voucher",
+            "session_token": str(session_token or ""),
+            "device_hash": str(device_hash or ""),
+            "item_id": str(item_id or "").strip(),
+            "note": str(note or "").strip()[:120],
+            "expires_days": max(1, min(365, int(expires_days or 30))),
+        })
+
+    @staticmethod
+    def auditar_equipo_ia(
+        session_token: str,
+        device_hash: str,
+        telemetry: dict,
+    ) -> dict:
+        """Invoca la Edge Function 'analizar-dispositivo-ia' en modo platform='desktop' con pinning SPKI."""
+        url = f"{SUPABASE_URL.rstrip('/')}/functions/v1/analizar-dispositivo-ia"
+        payload = {
+            "platform": "desktop",
+            "session_token": str(session_token or ""),
+            "device_hash": str(device_hash or ""),
+            "telemetry": telemetry if isinstance(telemetry, dict) else {},
+        }
+        data = _json.dumps(payload, default=str).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "apikey": SUPABASE_KEY,
+                "Authorization": f"Bearer {SUPABASE_KEY}",
+            },
+        )
+        try:
+            with _get_pinned_opener().open(req, timeout=22) as resp:
+                raw = resp.read().decode("utf-8", errors="replace") or "{}"
+                parsed = _json.loads(raw)
+                if isinstance(parsed, dict):
+                    return parsed
+                return {"ok": False, "error": "Respuesta inesperada del servicio de Auditoría IA."}
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+            try:
+                err_obj = _json.loads(raw) if raw else {}
+            except Exception:
+                err_obj = {}
+            msg = err_obj.get("error") or err_obj.get("message") or f"HTTP {exc.code}"
+            return {"ok": False, "error": str(msg), "http_status": exc.code}
+        except Exception as exc:
+            return {"ok": False, "error_conexion": f"Sin conexión con Auditoría IA: {str(exc)[:90]}"}

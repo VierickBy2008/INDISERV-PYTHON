@@ -1291,3 +1291,83 @@ class MicroStressTest:
             "n_muestras": max(len(muestras_freq), len(muestras_ops)),
             "diagnostico": diagnostico,
         }
+
+
+def generar_recomendaciones_upgrade(hw: dict | None) -> list[dict]:
+    """
+    Asistente de Upgrades determinista basado exclusivamente en la telemetría del equipo.
+    Retorna recomendaciones priorizadas (alta / media / info) sin inventar datos.
+    """
+    if not isinstance(hw, dict):
+        return []
+    recs: list[dict] = []
+
+    ram = hw.get("ram") if isinstance(hw.get("ram"), dict) else {}
+    ram_total = float(ram.get("total_gb") or 0)
+    ram_pct = float(ram.get("porcentaje") or 0)
+    modulos = ram.get("modulos") if isinstance(ram.get("modulos"), list) else []
+    slots_tot = int(ram.get("ranuras_totales") or ram.get("slots_totales") or 0)
+    slots_libres = max(0, slots_tot - len(modulos)) if slots_tot > 0 else 0
+    tipo_ram = str(ram.get("tipo") or "DDR4")
+    vel_ram = str(ram.get("velocidad_mhz") or "")
+
+    if 0 < ram_total <= 8.5:
+        extra = f" ({slots_libres} ranura(s) libre(s) detectada(s))" if slots_libres > 0 else ""
+        recs.append({
+            "prioridad": "alta",
+            "componente": "Memoria RAM",
+            "titulo": f"Ampliar a 16 GB {tipo_ram}{extra}",
+            "detalle": f"Se detectaron {ram_total:.1f} GB actuales{f' @ {vel_ram} MHz' if vel_ram else ''}. "
+                       "Ampliar a 16 GB en Dual-Channel reduce paginación en disco y mejora multitarea.",
+        })
+    elif ram_pct >= 82 and ram_total > 0:
+        recs.append({
+            "prioridad": "media",
+            "componente": "Memoria RAM",
+            "titulo": f"Alta presión de RAM ({ram_pct:.0f}% en uso)",
+            "detalle": f"Con {ram_total:.1f} GB instalados, considere ampliar capacidad o reducir procesos residentes.",
+        })
+
+    discos = hw.get("discos") if isinstance(hw.get("discos"), list) else []
+    tiene_hdd_sistema = False
+    for d in discos:
+        if not isinstance(d, dict):
+            continue
+        tipo_d = str(d.get("tipo") or d.get("modelo") or "").upper()
+        pct_d = float(d.get("porcentaje") or d.get("uso_pct") or 0)
+        punto = str(d.get("punto_montaje") or d.get("unidad") or d.get("modelo") or "Disco")
+        if "HDD" in tipo_d and "SSD" not in tipo_d and "NVME" not in tipo_d:
+            tiene_hdd_sistema = True
+        if pct_d >= 85:
+            recs.append({
+                "prioridad": "alta" if pct_d >= 92 else "media",
+                "componente": "Almacenamiento",
+                "titulo": f"Unidad {punto} al {pct_d:.0f}% de ocupación",
+                "detalle": "Mantener al menos 15-20% de espacio libre evita degradación del controlador SSD y caídas de escritura.",
+            })
+    if tiene_hdd_sistema:
+        recs.append({
+            "prioridad": "alta",
+            "componente": "Almacenamiento",
+            "titulo": "Migrar disco mecánico (HDD) a SSD NVMe / SATA",
+            "detalle": "Cambiar el sistema operativo a un SSD multiplica entre 5× y 15× la velocidad de arranque y carga de aplicaciones.",
+        })
+
+    cpu = hw.get("cpu") if isinstance(hw.get("cpu"), dict) else {}
+    temp_cpu = float(cpu.get("temperatura_c") or 0)
+    if temp_cpu >= 82:
+        recs.append({
+            "prioridad": "alta",
+            "componente": "Refrigeración / CPU",
+            "titulo": f"Mantenimiento térmico preventivo ({temp_cpu:.0f}°C)",
+            "detalle": "Renueve pasta térmica, limpie ventiladores y verifique flujo de aire antes de invertir en otro componente.",
+        })
+
+    if not recs:
+        recs.append({
+            "prioridad": "info",
+            "componente": "Balance General",
+            "titulo": "Configuración equilibrada sin cuellos de botella críticos",
+            "detalle": "Tu RAM, almacenamiento y temperatura operan dentro de márgenes saludables para el uso actual.",
+        })
+    return recs
