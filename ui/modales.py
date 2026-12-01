@@ -1000,10 +1000,12 @@ class ModalesMixin:
 
         def _tipo_item(item: dict) -> str:
             specs = item.get("specs_json") or {}
-            t = str(specs.get("tipo_equipo") or "").lower()
+            t = str(specs.get("tipo_equipo") or item.get("tipo_equipo") or "").strip().lower()
             if t in ("phone", "smartphone", "tablet", "mobile"):
                 return "Teléfono"
-            if t == "laptop" or any(k in f"{item.get('placa_base', '')} {item.get('cpu', '')}".lower() for k in ("laptop", "lnvnb", "loq", "tuf", "victus")):
+            if t in ("desktop", "laptop"):
+                return "Laptop" if t == "laptop" else "PC"
+            if any(k in f"{item.get('placa_base', '')} {item.get('cpu', '')}".lower() for k in ("laptop", "notebook", "lnvnb", "thinkpad", "ideapad", "macbook", "7735hs", "7435hs")):
                 return "Laptop"
             return "PC"
 

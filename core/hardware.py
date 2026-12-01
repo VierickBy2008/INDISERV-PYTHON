@@ -272,7 +272,7 @@ def _escanear_motherboard_bios() -> dict[str, str]:
 
 
 _LAPTOP_CHASSIS_TYPES: set[int] = {8, 9, 10, 14, 30, 31, 32}
-_DESKTOP_CHASSIS_TYPES: set[int] = {3, 4, 5, 6, 7, 13, 15, 16}
+_DESKTOP_CHASSIS_TYPES: set[int] = {3, 4, 5, 6, 7, 13, 15, 16, 17, 23, 24, 35, 36}
 
 
 def _clasificar_tipo_equipo(
@@ -282,12 +282,16 @@ def _clasificar_tipo_equipo(
 ) -> str:
     """
     Determina si el equipo es 'laptop' o 'desktop' priorizando SMBIOS ChassisTypes
-    y Win32_ComputerSystem.PCSystemType, con batería (psutil) como fallback.
+    explícito sobre PCSystemType (evita que BIOS genéricas o UPS USB marquen una PC como laptop).
     """
     chassis_set = set(chassis_types)
-    if (chassis_set & _LAPTOP_CHASSIS_TYPES) or pc_system_type == 2:
+    if chassis_set & _LAPTOP_CHASSIS_TYPES:
         return "laptop"
-    if (chassis_set & _DESKTOP_CHASSIS_TYPES) or pc_system_type == 1:
+    if chassis_set & _DESKTOP_CHASSIS_TYPES:
+        return "desktop"
+    if pc_system_type == 2:
+        return "laptop"
+    if pc_system_type == 1:
         return "desktop"
     if tiene_bateria:
         return "laptop"
@@ -1000,13 +1004,15 @@ def _ping_latencia(host: str) -> str:
 
 
 def _es_escritorio_confirmado_smbios(hw: dict[str, Any]) -> bool:
-    """Retorna True si SMBIOS/Windows confirmó chasis o sistema de escritorio y no hay batería."""
-    if hw.get("tiene_bateria"):
-        return False
+    """Retorna True si SMBIOS/Windows confirmó chasis o sistema de escritorio (no portátil)."""
     chassis = set(hw.get("chassis_types") or [])
     if chassis & _LAPTOP_CHASSIS_TYPES:
         return False
-    return bool(chassis & _DESKTOP_CHASSIS_TYPES) or hw.get("pc_system_type") == 1
+    if chassis & _DESKTOP_CHASSIS_TYPES:
+        return True
+    if hw.get("tiene_bateria"):
+        return False
+    return hw.get("pc_system_type") == 1
 
 
 def _tiene_firma_portatil(hw: dict[str, Any]) -> bool:
@@ -1068,7 +1074,7 @@ def _tiene_firma_portatil(hw: dict[str, Any]) -> bool:
         )
     ):
         return True
-    if any(kw in gpu_txt for kw in ("laptop gpu", "mobile", "max-q")):
+    if any(kw in gpu_txt for kw in ("laptop gpu", "max-q")):
         return True
     if any(kw in ram_txt for kw in ("sodimm", "so-dimm", "lpddr")):
         return True
