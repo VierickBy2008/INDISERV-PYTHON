@@ -358,7 +358,7 @@ class ModalesMixin:
     def modal_mi_cuenta(self):
         """Sección Mi Cuenta: portada, foto de perfil, cambio de contraseña con OTP y eliminación total."""
         v = ctk.CTkToplevel(self)
-        estilizar_toplevel(v, self, "Mi Cuenta y Seguridad — IndiServ Analytica", 720, 690)
+        estilizar_toplevel(v, self, "Mi Cuenta y Seguridad — IndiServ Analytica", 820, 700)
 
         card = tarjeta(v)
         card.pack(fill="both", expand=True, padx=16, pady=16)
@@ -758,8 +758,8 @@ class ModalesMixin:
         ent_vivo_nick.pack(fill="x", pady=(2, 0))
         ent_vivo_nick.insert(0, str(info.get("nickname") or ""))
 
-        col_st = ctk.CTkFrame(fila_nick_st, fg_color="transparent")
-        col_st.pack(side="left", width=200)
+        col_st = ctk.CTkFrame(fila_nick_st, fg_color="transparent", width=200)
+        col_st.pack(side="left")
         ctk.CTkLabel(col_st, text="Estado en vivo", font=F_CAPTION, text_color=P["texto_sec"], anchor="w").pack(fill="x")
         _status_opts = ["online", "available", "diagnosing", "lab", "busy"]
         var_vivo_status = ctk.StringVar(value=str(info.get("operator_status") or "online"))
