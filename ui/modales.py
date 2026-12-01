@@ -404,7 +404,7 @@ class ModalesMixin:
             height=116,
             corner_radius=10,
             fg_color=P["card_alt"],
-            text_color=P["texto_mut"],
+            text_color=P["texto_dim"],
             font=F_CAPTION,
         )
         lbl_banner.pack(fill="x", padx=10, pady=(10, 0))
