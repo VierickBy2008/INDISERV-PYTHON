@@ -414,6 +414,31 @@ class ModalesMixin:
             "badge_supporter": "✦ SUPPORTER",
             "badge_lab_edition": "◈ LAB ED.",
         }
+        _FRAME_LABELS = {
+            "frame_none": "",
+            "frame_cyber_cyan": "💠 Cyber Cyan",
+            "frame_thermal_pulse": "🔥 Thermal Pulse",
+            "frame_matrix_ring": "🟢 Matrix Ring",
+            "frame_gold_analytica": "👑 Gold Analytica",
+            "frame_neon_cat_ears": "🐱 Orejas Cyber Neón",
+            "frame_royal_crown": "👑 Corona Analytica",
+            "frame_pixel_visor": "🕶 Visor Cyber HUD",
+            "frame_plasma_orbit": "🪐 Órbita Plasma",
+            "frame_emerald_wings": "🪽 Alas Tech Esmeralda",
+            "frame_sakura_halo": "🌸 Halo Sakura Neón",
+        }
+        _OVERLAY_LABELS = {
+            "overlay_none": "",
+            "overlay_telemetry_grid": "▦ Telemetry Grid",
+            "overlay_laser_scan": "⚡ Laser Scan",
+            "overlay_holo_prism": "🌈 Holo Prism",
+            "overlay_cyber_rain": "🌧 Lluvia Matrix",
+            "overlay_aurora_waves": "🌌 Aurora Boreal",
+            "overlay_starfield_drift": "✨ Estrellas & Nebulosa",
+            "overlay_circuit_corners": "🔌 Esquinas HUD",
+            "overlay_sakura_petals": "🌸 Pétalos Sakura",
+            "overlay_gold_confetti": "✨ Destellos Dorados",
+        }
 
         # ── TAB 1: PERFIL Y FOTO ───────────────────────────────────────────────
         t_perf = tabs.tab("Perfil y Foto")
@@ -551,7 +576,10 @@ class ModalesMixin:
                     )
                     st_txt = _STATUS_LABELS.get(self.usuario_activo_info["operator_status"], "🟢 En línea")
                     bg_txt = _BADGE_LABELS.get(self.usuario_activo_info["equipped_badge"], "")
-                    lbl_live_meta.configure(text=f"{st_txt}   {bg_txt}".strip())
+                    fr_txt = _FRAME_LABELS.get(self.usuario_activo_info.get("equipped_frame", "frame_none"), "")
+                    ov_txt = _OVERLAY_LABELS.get(self.usuario_activo_info.get("equipped_overlay", "overlay_none"), "")
+                    extras = " · ".join(x for x in (bg_txt, fr_txt, ov_txt) if x)
+                    lbl_live_meta.configure(text=f"{st_txt}   {extras}".strip())
                     lbl_bio_view.configure(text=self.usuario_activo_info["bio"] or "Sin biografía configurada.")
                     fila_av.configure(
                         border_color=_THEME_BORDERS.get(self.usuario_activo_info["equipped_theme"], P["borde"])
@@ -918,10 +946,12 @@ class ModalesMixin:
                         fila_av.configure(
                             border_color=_THEME_BORDERS.get(self.usuario_activo_info["equipped_theme"], P["borde"])
                         )
-                        lbl_live_meta.configure(
-                            text=f"{_STATUS_LABELS.get(self.usuario_activo_info.get('operator_status', 'online'), '🟢 En línea')}   "
-                                 f"{_BADGE_LABELS.get(self.usuario_activo_info['equipped_badge'], '')}".strip()
-                        )
+                        st_eq = _STATUS_LABELS.get(self.usuario_activo_info.get("operator_status", "online"), "🟢 En línea")
+                        bg_eq = _BADGE_LABELS.get(self.usuario_activo_info["equipped_badge"], "")
+                        fr_eq = _FRAME_LABELS.get(self.usuario_activo_info["equipped_frame"], "")
+                        ov_eq = _OVERLAY_LABELS.get(self.usuario_activo_info["equipped_overlay"], "")
+                        extras_eq = " · ".join(x for x in (bg_eq, fr_eq, ov_eq) if x)
+                        lbl_live_meta.configure(text=f"{st_eq}   {extras_eq}".strip())
                         lbl_store_msg.configure(text=f"✔ Equipado: {item_label}.", text_color=COLOR_OK)
                         _cargar_tienda_bg()
                     else:
