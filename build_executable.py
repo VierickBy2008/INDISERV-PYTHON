@@ -75,6 +75,7 @@ HIDDEN_IMPORTS = [
     "websockets",
     "dotenv",
     "pyperclip",
+    "segno",
     "cryptography",
     "cryptography.x509",
     "cryptography.hazmat.primitives.serialization",

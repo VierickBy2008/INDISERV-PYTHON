@@ -1940,6 +1940,124 @@ class ModalesMixin:
         var_orden = ctk.StringVar(value="Más recientes")
 
         filas_cache: list[dict] = []
+        cmp_sel: list[dict] = []
+
+        def _actualizar_btn_comparar():
+            n = len(cmp_sel)
+            btn_comparar.configure(
+                text=f"⚖ Comparar ({n}/2)" if n < 2 else "⚖ Ver Comparativa (2/2)",
+                fg_color=P["primario"] if n == 2 else P["card_alt"],
+                text_color="#03160f" if n == 2 else P["texto"],
+            )
+
+        def _abrir_modal_comparativa(t_a: dict, t_b: dict):
+            f_a = str(t_a.get("fecha_creacion") or "")
+            f_b = str(t_b.get("fecha_creacion") or "")
+            antes, despues = (t_a, t_b) if f_a <= f_b else (t_b, t_a)
+            sc_a = int(antes.get("health_score", 100) or 0)
+            sc_b = int(despues.get("health_score", 100) or 0)
+            delta = sc_b - sc_a
+
+            errs_a = [
+                str(e.get("mensaje") or "").strip()
+                for e in ((antes.get("specs_json") or {}).get("errores_detectados") or [])
+                if isinstance(e, dict) and str(e.get("mensaje") or "").strip()
+            ]
+            errs_b = [
+                str(e.get("mensaje") or "").strip()
+                for e in ((despues.get("specs_json") or {}).get("errores_detectados") or [])
+                if isinstance(e, dict) and str(e.get("mensaje") or "").strip()
+            ]
+            set_a, set_b = set(errs_a), set(errs_b)
+            resueltas = [m for m in errs_a if m not in set_b]
+            nuevas = [m for m in errs_b if m not in set_a]
+
+            cambios_hw = []
+            for lbl_hw, key_hw in (("CPU", "cpu"), ("RAM", "ram"), ("GPU", "gpu"), ("Almacenamiento", "almacenamiento")):
+                v1 = str(antes.get(key_hw) or "N/D").strip()
+                v2 = str(despues.get(key_hw) or "N/D").strip()
+                if v1 != v2:
+                    cambios_hw.append((lbl_hw, v1, v2))
+
+            vc = ctk.CTkToplevel(v)
+            estilizar_toplevel(vc, v, "Comparativa Antes vs. Después — IndiServ Analytica", 700, 520)
+            cc = tarjeta(vc)
+            cc.pack(fill="both", expand=True, padx=14, pady=14)
+
+            signo = f"+{delta}" if delta > 0 else str(delta)
+            vered = (
+                f"Mejora confirmada ({signo} pts)"
+                if (delta > 0 or (resueltas and not nuevas))
+                else (f"Degradación detectada ({signo} pts)" if (delta < 0 or nuevas) else "Sin cambios relevantes")
+            )
+            ctk.CTkLabel(cc, text="⚖ Comparativa Antes vs. Después", font=F_H2, text_color=P["cian"], anchor="w").pack(
+                fill="x", padx=14, pady=(12, 2)
+            )
+            ctk.CTkLabel(cc, text=vered, font=F_SMALL, text_color=P["primario"] if delta >= 0 else P["rojo"], anchor="w").pack(
+                fill="x", padx=14, pady=(0, 8)
+            )
+
+            resumen_grid = ctk.CTkFrame(cc, fg_color="transparent")
+            resumen_grid.pack(fill="x", padx=14, pady=(0, 8))
+            for col in range(3):
+                resumen_grid.grid_columnconfigure(col, weight=1, uniform="cmp")
+            for idx_c, (tit_c, sub_c, val_c, col_c) in enumerate((
+                ("ANTES", str(antes.get("id_ticket", "?")), f"{sc_a}/100", P["ambar"]),
+                ("DELTA SALUD", "Evolución", f"{signo} pts", P["primario"] if delta > 0 else (P["rojo"] if delta < 0 else P["texto_sec"])),
+                ("DESPUÉS", str(despues.get("id_ticket", "?")), f"{sc_b}/100", P["primario"]),
+            )):
+                box_c = ctk.CTkFrame(resumen_grid, fg_color=P["surface"], corner_radius=9, border_width=1, border_color=P["borde"])
+                box_c.grid(row=0, column=idx_c, padx=4, sticky="nsew")
+                ctk.CTkLabel(box_c, text=tit_c, font=F_CAPTION, text_color=P["texto_dim"]).pack(pady=(8, 0))
+                ctk.CTkLabel(box_c, text=sub_c[:22], font=F_CAPTION, text_color=P["texto_sec"]).pack()
+                ctk.CTkLabel(box_c, text=val_c, font=F_H2, text_color=col_c).pack(pady=(2, 8))
+
+            det_box = ctk.CTkTextbox(cc, height=260, **estilo_textbox())
+            det_box.pack(fill="both", expand=True, padx=14, pady=(0, 10))
+            lineas_cmp = [
+                f"ANTES   : {antes.get('id_ticket')} ({str(antes.get('fecha_creacion') or '')[:16].replace('T', ' ')}) · Salud {sc_a}/100",
+                f"DESPUÉS : {despues.get('id_ticket')} ({str(despues.get('fecha_creacion') or '')[:16].replace('T', ' ')}) · Salud {sc_b}/100",
+                "",
+                "CAMBIOS DE HARDWARE:",
+            ]
+            if cambios_hw:
+                for lbl_hw, v1, v2 in cambios_hw:
+                    lineas_cmp.append(f"  • {lbl_hw}: {v1}  →  {v2}")
+            else:
+                lineas_cmp.append("  • Sin cambios de hardware registrados entre ambos tickets.")
+            lineas_cmp += ["", f"ALERTAS RESUELTAS ({len(resueltas)}):"]
+            lineas_cmp += ([f"  ✔ {m}" for m in resueltas] if resueltas else ["  • Ninguna alerta cerrada."])
+            lineas_cmp += ["", f"ALERTAS NUEVAS ({len(nuevas)}):"]
+            lineas_cmp += ([f"  ⚠ {m}" for m in nuevas] if nuevas else ["  • Sin nuevas alertas detectadas."])
+            self._insertar_y_bloquear(det_box, "\n".join(lineas_cmp))
+
+            boton(cc, "Cerrar", vc.destroy, variante="neutro", width=120, height=32, font=F_SMALL).pack(pady=(0, 10))
+
+        def _click_comparar():
+            if len(cmp_sel) < 2:
+                toast(self, "Selecciona 2 tickets con el botón ⚖ para ver la comparativa Antes/Después.", tipo="info")
+                return
+            _abrir_modal_comparativa(cmp_sel[0], cmp_sel[1])
+
+        btn_comparar = boton(
+            enc, "⚖ Comparar (0/2)", _click_comparar,
+            variante="util", width=155, height=28, font=F_CAPTION
+        )
+        btn_comparar.pack(side="right", padx=(0, 8))
+
+        def _toggle_sel_ticket(item: dict):
+            tid_sel = item.get("id_ticket")
+            for idx_s, existing in enumerate(cmp_sel):
+                if existing.get("id_ticket") == tid_sel:
+                    cmp_sel.pop(idx_s)
+                    _actualizar_btn_comparar()
+                    _render_tickets(filas_cache)
+                    return
+            if len(cmp_sel) >= 2:
+                cmp_sel.pop(0)
+            cmp_sel.append(item)
+            _actualizar_btn_comparar()
+            _render_tickets(filas_cache)
 
         def _tipo_item(item: dict) -> str:
             specs = item.get("specs_json") or {}
@@ -2103,28 +2221,60 @@ class ModalesMixin:
                     st_val = str(item.get("share_token") or "").strip()
                     url_3d = f"https://indiserv-web3d.vercel.app/?ticket={t_id}" + (f"#st={st_val}" if st_val else "")
 
-                    def _exportar_html_pdf(_it=item, _u=url_3d, _tid=t_id, _eq=equipo, _sc=score):
+                    def _exportar_html_pdf(_it=item, _u=url_3d, _tid=t_id, _eq=equipo, _sc=score, _st=st_val):
                         try:
                             base_dir = os.path.join(os.path.expanduser("~"), "Reportes_IndiServ")
                             os.makedirs(base_dir, exist_ok=True)
                             safe_id = "".join(c for c in str(_tid) if c.isalnum() or c in "-_")[:48] or "ticket"
                             out_path = os.path.join(base_dir, f"Reporte_{safe_id}.html")
                             uinfo = getattr(self, "usuario_activo_info", {}) or {}
-                            pro_hdr = ""
-                            if str(uinfo.get("plan_tier") or "").lower() == "pro":
-                                pro_hdr = (
-                                    f"<div style='background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:10px;margin-bottom:14px'>"
-                                    f"<strong>OPERADOR PRO VERIFICADO:</strong> {_html.escape(str(uinfo.get('nickname') or 'Operador'))}"
-                                    f" — {_html.escape(str(uinfo.get('bio') or ''))}</div>"
+                            is_pro = str(uinfo.get("plan_tier") or "").lower() == "pro"
+                            bn_uri = str(uinfo.get("banner_data") or "")
+                            av_uri = str(uinfo.get("avatar_data") or "")
+                            banner_html = (
+                                f"<div style='width:100%;height:110px;border-radius:12px;overflow:hidden;margin-bottom:12px;border:1px solid #cbd5e1'>"
+                                f"<img src='{_html.escape(bn_uri)}' style='width:100%;height:100%;object-fit:cover;display:block'/></div>"
+                                if bn_uri.startswith("data:image/")
+                                else ""
+                            )
+                            av_html = (
+                                f"<img src='{_html.escape(av_uri)}' style='width:40px;height:40px;border-radius:999px;object-fit:cover;border:2px solid #cbd5e1'/>"
+                                if av_uri.startswith("data:image/")
+                                else ""
+                            )
+                            chip = (
+                                "<span style='background:#f59e0b;color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;margin-right:6px'>OPERADOR PRO VERIFICADO</span>"
+                                if is_pro
+                                else "<span style='background:#0f172a;color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;margin-right:6px'>OPERADOR TÉCNICO</span>"
+                            )
+                            pro_hdr = (
+                                f"<div style='display:flex;align-items:center;gap:10px;background:{'#fffbeb' if is_pro else '#f8fafc'};"
+                                f"border:1px solid {'#f59e0b' if is_pro else '#cbd5e1'};border-radius:10px;padding:10px;margin-bottom:14px'>"
+                                f"{av_html}<div>{chip}<strong>{_html.escape(str(uinfo.get('nickname') or 'Operador IndiServ'))}</strong>"
+                                + (f"<div style='font-size:11px;color:#475569;margin-top:2px'>{_html.escape(str(uinfo.get('bio')))}</div>" if uinfo.get("bio") else "")
+                                + "</div></div>"
+                            )
+                            qr_box = ""
+                            try:
+                                import segno  # type: ignore
+                                qr_svg = segno.make(_u).svg_inline(scale=3, border=1, dark="#0f172a")
+                                qr_box = (
+                                    f"<div style='text-align:center;border:1px solid #cbd5e1;border-radius:10px;padding:6px;flex-shrink:0'>"
+                                    f"{qr_svg}<div style='font-size:9px;color:#475569;font-family:monospace'>Visor 3D QR{' (72 h)' if _st else ''}</div></div>"
                                 )
+                            except Exception:
+                                qr_box = ""
+
                             doc_html = (
                                 "<!doctype html><html lang='es'><head><meta charset='utf-8'/>"
                                 f"<title>Reporte {_html.escape(str(_tid))} — IndiServ Analytica</title>"
                                 "<style>body{font-family:Segoe UI,sans-serif;margin:28px;color:#0f172a;font-size:13px}"
+                                ".hdr{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:14px}"
                                 ".box{border:1px solid #cbd5e1;border-radius:10px;padding:12px;margin:10px 0;background:#f8fafc}"
                                 "@media print{button{display:none}}</style></head><body>"
-                                f"<h1>IndiServ Analytica — Reporte Técnico {_html.escape(str(_tid))}</h1>"
-                                f"<p>Equipo: <strong>{_html.escape(str(_eq))}</strong> · Salud Global: <strong>{_sc}/100</strong></p>"
+                                f"{banner_html}"
+                                f"<div class='hdr'><div><h1 style='margin:0;font-size:20px'>IndiServ Analytica — Reporte Técnico {_html.escape(str(_tid))}</h1>"
+                                f"<p style='margin:4px 0 0;color:#475569'>Equipo: <strong>{_html.escape(str(_eq))}</strong> · Salud Global: <strong>{_sc}/100</strong></p></div>{qr_box}</div>"
                                 f"{pro_hdr}"
                                 f"<div class='box'><strong>CPU:</strong> {_html.escape(str(_it.get('cpu') or 'N/D'))}<br/>"
                                 f"<strong>RAM:</strong> {_html.escape(str(_it.get('ram') or 'N/D'))}<br/>"
@@ -2139,10 +2289,11 @@ class ModalesMixin:
                             with open(out_path, "w", encoding="utf-8") as fh:
                                 fh.write(doc_html)
                             webbrowser.open(f"file:///{out_path.replace(os.sep, '/')}")
-                            toast(self, f"Reporte imprimible PDF/HTML generado: {os.path.basename(out_path)}", tipo="ok")
+                            toast(self, f"Reporte PDF/HTML con QR generado: {os.path.basename(out_path)}", tipo="ok")
                         except Exception as exc:
                             toast(self, f"No se pudo exportar el reporte: {exc}", tipo="err")
 
+                    is_cmp_picked = any(x.get("id_ticket") == t_id for x in cmp_sel)
                     boton(
                         fila, "Abrir Reporte 3D",
                         lambda u=url_3d: webbrowser.open(u),
@@ -2152,6 +2303,12 @@ class ModalesMixin:
                         fila, "📄 PDF",
                         _exportar_html_pdf,
                         variante="util", width=64, height=30, font=F_CAPTION
+                    ).pack(side="right", padx=(4, 0), pady=8)
+                    boton(
+                        fila, "✓" if is_cmp_picked else "⚖",
+                        (lambda _it=item: _toggle_sel_ticket(_it)),
+                        variante="primario" if is_cmp_picked else "util",
+                        width=34, height=30, font=F_CAPTION
                     ).pack(side="right", padx=(6, 0), pady=8)
 
         def _cerrar_modal():
