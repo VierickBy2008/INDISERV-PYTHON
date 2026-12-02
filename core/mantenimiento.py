@@ -8,10 +8,14 @@ Seguridad estricta:
 
 from __future__ import annotations
 
+import http.client
 import os
 import secrets
+import ssl
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 
@@ -221,3 +225,137 @@ def benchmark_disco_rapido(tamano_mb: int = 32, directorio: str | None = None) -
                 os.unlink(ruta)
         except OSError:
             pass
+
+
+def benchmark_internet_rapido(on_progreso=None) -> dict:
+    """
+    Mide latencia (ping), jitter, pérdida de paquetes, velocidad de bajada (Mbps)
+    y velocidad de subida (Mbps) en memoria contra Cloudflare Speedtest (HTTPS TLS).
+    No escribe archivos temporales en disco.
+    """
+    def _notify(msg: str) -> None:
+        if callable(on_progreso):
+            try:
+                on_progreso(msg)
+            except Exception:
+                pass
+
+    try:
+        import certifi  # type: ignore
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        ctx = ssl.create_default_context()
+
+    ua = "IndiServ-Analytica/2.0"
+
+    # 1. Calentamiento TLS + 6 muestras de latencia sobre conexión persistente (Ping, Jitter y Pérdida)
+    _notify("Midiendo ping y jitter (6 muestras)…")
+    rtts: list[float] = []
+    fallos = 0
+    total_probes = 6
+    conn = http.client.HTTPSConnection("speed.cloudflare.com", 443, timeout=6, context=ctx)
+    hdrs_ping = {"User-Agent": ua, "Cache-Control": "no-cache", "Connection": "keep-alive"}
+    try:
+        try:
+            conn.request("GET", f"/__down?bytes=0&t={secrets.token_hex(4)}", headers=hdrs_ping)
+            conn.getresponse().read()
+        except Exception:
+            conn.close()
+            conn = http.client.HTTPSConnection("speed.cloudflare.com", 443, timeout=6, context=ctx)
+
+        for _ in range(total_probes):
+            t0 = time.perf_counter()
+            try:
+                conn.request("GET", f"/__down?bytes=0&t={secrets.token_hex(4)}", headers=hdrs_ping)
+                conn.getresponse().read()
+                rtts.append((time.perf_counter() - t0) * 1000.0)
+            except Exception:
+                fallos += 1
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conn = http.client.HTTPSConnection("speed.cloudflare.com", 443, timeout=6, context=ctx)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    if not rtts:
+        return {"ok": False, "error": "Sin respuesta de internet. Verifica tu conexión Wi-Fi o Ethernet."}
+
+    ping_ms = round(sum(rtts) / len(rtts), 1)
+    if len(rtts) >= 2:
+        diffs = [abs(rtts[i] - rtts[i - 1]) for i in range(1, len(rtts))]
+        jitter_ms = round(sum(diffs) / len(diffs), 1)
+    else:
+        jitter_ms = 0.0
+    loss_pct = round((fallos / total_probes) * 100.0, 1)
+
+    # 2. Velocidad de Bajada (10 MB en streaming hacia memoria)
+    _notify("Midiendo velocidad de bajada (10 MB)…")
+    down_bytes = 0
+    dl_mbps = 0.0
+    try:
+        url_dl = f"https://speed.cloudflare.com/__down?bytes=10000000&t={secrets.token_hex(4)}"
+        req_dl = urllib.request.Request(url_dl, headers={"User-Agent": ua, "Cache-Control": "no-cache"})
+        t_dl0 = time.perf_counter()
+        with urllib.request.urlopen(req_dl, timeout=20, context=ctx) as resp:
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                down_bytes += len(chunk)
+        t_dl = max(0.01, time.perf_counter() - t_dl0)
+        dl_mbps = round((down_bytes * 8.0) / (t_dl * 1_000_000.0), 2)
+    except Exception as exc:
+        return {"ok": False, "error": f"Error midiendo bajada: {str(exc)[:90]}"}
+
+    # 3. Velocidad de Subida (4 MB en streaming desde memoria)
+    _notify("Midiendo velocidad de subida (4 MB)…")
+    up_mbps = 0.0
+    try:
+        payload_up = secrets.token_bytes(4 * 1024 * 1024)
+        url_up = f"https://speed.cloudflare.com/__up?t={secrets.token_hex(4)}"
+        req_up = urllib.request.Request(
+            url_up,
+            data=payload_up,
+            method="POST",
+            headers={
+                "User-Agent": ua,
+                "Content-Type": "application/octet-stream",
+                "Cache-Control": "no-cache",
+            },
+        )
+        t_up0 = time.perf_counter()
+        with urllib.request.urlopen(req_up, timeout=22, context=ctx) as resp:
+            resp.read()
+        t_up = max(0.01, time.perf_counter() - t_up0)
+        up_mbps = round((len(payload_up) * 8.0) / (t_up * 1_000_000.0), 2)
+    except Exception:
+        up_mbps = 0.0
+
+    if dl_mbps >= 100 and ping_ms <= 50 and jitter_ms <= 15 and loss_pct == 0:
+        perfil = "Excelente (Fibra · 4K · Gaming competitivo)"
+        nivel = "ok"
+    elif dl_mbps >= 25 and ping_ms <= 90 and loss_pct <= 5:
+        perfil = "Buena (Streaming HD · Videollamadas estables)"
+        nivel = "ok"
+    elif jitter_ms > 25 or loss_pct > 5:
+        perfil = "Inestable (Jitter alto o pérdida de paquetes)"
+        nivel = "warn"
+    else:
+        perfil = "Conexión lenta o congestionada"
+        nivel = "warn"
+
+    return {
+        "ok": True,
+        "ping_ms": ping_ms,
+        "jitter_ms": jitter_ms,
+        "loss_pct": loss_pct,
+        "download_mbps": dl_mbps,
+        "upload_mbps": up_mbps,
+        "perfil": perfil,
+        "nivel": nivel,
+    }

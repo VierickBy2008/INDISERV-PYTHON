@@ -16,6 +16,7 @@ from core.mantenimiento import (
     escanear_temporales_seguros,
     limpiar_temporales_seguros,
     benchmark_disco_rapido,
+    benchmark_internet_rapido,
 )
 from core.ui_theme import (
     P,
@@ -871,7 +872,63 @@ class DashboardMixin:
             fila_acc, "🗺️ Ver Panel I/O en Mapa 2D",
             lambda: self._abrir_mapa_desde_vista("Adaptador de Red", self.pantalla_dashboard),
             variante="neutro", width=220, height=32, font=F_SMALL
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 8))
+
+        # Test de Velocidad de Internet (Ping, Jitter, Bajada y Subida Mbps)
+        box_net = ctk.CTkFrame(
+            card, fg_color=P["card_alt"], corner_radius=10, border_width=1, border_color=P["borde"]
+        )
+        box_net.pack(fill="x", padx=14, pady=(2, 12))
+        hdr_net = ctk.CTkFrame(box_net, fg_color="transparent")
+        hdr_net.pack(fill="x", padx=12, pady=(8, 4))
+        overline(hdr_net, "⚡ Test de Velocidad de Internet (Bajada · Subida · Ping · Jitter)", color=P["primario"]).pack(
+            side="left", fill="x", expand=True
+        )
+        lbl_net_res = ctk.CTkLabel(
+            box_net,
+            text="Mide tu velocidad real en Mbps y estabilidad (ping/jitter) en memoria sin escribir en disco.",
+            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=760
+        )
+        lbl_net_res.pack(fill="x", padx=12, pady=(0, 8))
+
+        def _correr_speedtest():
+            btn_net.configure(state="disabled", text="Midiendo…")
+            lbl_net_res.configure(text="Iniciando test de velocidad contra Cloudflare…", text_color=P["cian"])
+
+            def _on_prog(msg: str):
+                self._post_ui(lambda m=msg: lbl_net_res.winfo_exists() and lbl_net_res.configure(text=m, text_color=P["cian"]))
+
+            def _bg():
+                res = benchmark_internet_rapido(on_progreso=_on_prog)
+
+                def _apply():
+                    if not lbl_net_res.winfo_exists():
+                        return
+                    btn_net.configure(state="normal", text="⚡ Medir Internet")
+                    if res.get("ok"):
+                        lbl_net_res.configure(
+                            text=(
+                                f"✔ Bajada: {res['download_mbps']} Mbps   ·   Subida: {res['upload_mbps']} Mbps   ·   "
+                                f"Ping: {res['ping_ms']} ms   ·   Jitter: {res['jitter_ms']} ms   ·   Pérdida: {res['loss_pct']}%\n"
+                                f"Diagnóstico: {res['perfil']}"
+                            ),
+                            text_color=P["primario"] if res.get("nivel") == "ok" else P["ambar"],
+                        )
+                    else:
+                        lbl_net_res.configure(
+                            text=f"✖ {res.get('error') or 'No se pudo completar el test de internet.'}",
+                            text_color=P["rojo"],
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        btn_net = boton(
+            hdr_net, "⚡ Medir Internet", _correr_speedtest,
+            variante="primario", width=155, height=28, font=F_CAPTION
+        )
+        btn_net.pack(side="right")
 
     def _tab_ia_mantenimiento(self, tab, hw: dict):
         """Pestaña unificada: Auditoría Forense IA Desktop + Asistente de Upgrades + Limpiador Seguro & Benchmark."""
