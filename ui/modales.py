@@ -15,7 +15,7 @@ import threading
 import webbrowser
 from tkinter import filedialog
 import customtkinter as ctk
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from core.cloud_gateway import CloudGateway
 from core.diagnostico import EvaluadorTelemetria, obtener_dictamen
@@ -40,6 +40,197 @@ from core.ui_theme import (
 
 COLOR_OK = P["primario"]
 COLOR_ERR = P["rojo"]
+
+
+def _decodificar_data_uri_rgba(data_uri: str | None) -> Image.Image | None:
+    """Decodifica un Data URI base64 en PIL.Image RGBA con límite anti-DecompressionBomb."""
+    raw = str(data_uri or "").strip()
+    if not raw.startswith("data:image/") or ";base64," not in raw:
+        return None
+    try:
+        b64 = raw.split(";base64,", 1)[1]
+        prev_max = Image.MAX_IMAGE_PIXELS
+        Image.MAX_IMAGE_PIXELS = 4_000_000
+        try:
+            with Image.open(io.BytesIO(base64.b64decode(b64))) as im:
+                if im.width > 2048 or im.height > 2048 or (im.width * im.height) > 4_000_000:
+                    return None
+                return im.convert("RGBA")
+        finally:
+            Image.MAX_IMAGE_PIXELS = prev_max
+    except Exception:
+        return None
+
+
+def _render_avatar_cosmetic_ctk(
+    avatar_data: str | None,
+    initials: str,
+    frame_id: str,
+    size: int = 92,
+) -> ctk.CTkImage:
+    """Renderiza el avatar circular + accesorio/marco equipado o en vista previa (HiDPI 2x)."""
+    s = size * 2
+    canvas = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    pad = max(12, int(s * 0.12))
+    inner = s - (pad * 2)
+
+    base_im = _decodificar_data_uri_rgba(avatar_data)
+    if base_im is not None:
+        fitted = ImageOps.fit(base_im, (inner, inner), Image.Resampling.LANCZOS)
+    else:
+        fitted = Image.new("RGBA", (inner, inner), (25, 34, 53, 255))
+        d_txt = ImageDraw.Draw(fitted)
+        txt = (initials or "OP")[:2].upper()
+        try:
+            font = ImageFont.truetype("segoeui.ttf", int(inner * 0.36))
+        except Exception:
+            font = ImageFont.load_default()
+        bbox = d_txt.textbbox((0, 0), txt, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        d_txt.text(((inner - tw) // 2, (inner - th) // 2 - 2), txt, fill=(103, 232, 249, 255), font=font)
+
+    mask = Image.new("L", (inner, inner), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, inner - 1, inner - 1), fill=255)
+    canvas.paste(fitted, (pad, pad), mask)
+
+    draw = ImageDraw.Draw(canvas)
+    ring_colors = {
+        "frame_none": (34, 211, 238, 120),
+        "frame_cyber_cyan": (34, 211, 238, 255),
+        "frame_thermal_pulse": (245, 158, 11, 255),
+        "frame_matrix_ring": (16, 185, 129, 255),
+        "frame_gold_analytica": (251, 191, 36, 255),
+        "frame_neon_cat_ears": (232, 121, 249, 255),
+        "frame_royal_crown": (251, 191, 36, 255),
+        "frame_pixel_visor": (34, 211, 238, 255),
+        "frame_plasma_orbit": (168, 85, 247, 255),
+        "frame_emerald_wings": (52, 211, 153, 255),
+        "frame_sakura_halo": (244, 114, 182, 255),
+    }
+    rc = ring_colors.get(frame_id, ring_colors["frame_none"])
+    rw = 4 if frame_id != "frame_none" else 3
+    draw.ellipse((pad, pad, pad + inner - 1, pad + inner - 1), outline=rc, width=rw)
+
+    if frame_id == "frame_thermal_pulse":
+        draw.ellipse((pad - 5, pad - 5, pad + inner + 4, pad + inner + 4), outline=(239, 68, 68, 175), width=3)
+    elif frame_id in ("frame_matrix_ring", "frame_gold_analytica"):
+        draw.ellipse((pad - 5, pad - 5, pad + inner + 4, pad + inner + 4), outline=rc, width=2)
+    elif frame_id == "frame_neon_cat_ears":
+        draw.polygon([(pad + 6, pad + 26), (pad - 4, 4), (pad + 34, pad + 8)], fill=(15, 23, 42, 245), outline=(34, 211, 238, 255), width=3)
+        draw.polygon([(pad + 8, pad + 20), (pad + 2, 10), (pad + 25, pad + 12)], fill=(232, 121, 249, 220))
+        draw.polygon([(s - pad - 6, pad + 26), (s - pad + 4, 4), (s - pad - 34, pad + 8)], fill=(15, 23, 42, 245), outline=(34, 211, 238, 255), width=3)
+        draw.polygon([(s - pad - 8, pad + 20), (s - pad - 2, 10), (s - pad - 25, pad + 12)], fill=(232, 121, 249, 220))
+    elif frame_id == "frame_royal_crown":
+        cx = s // 2
+        pts = [(cx - 34, pad + 6), (cx - 28, 6), (cx - 12, 18), (cx, 2), (cx + 12, 18), (cx + 28, 6), (cx + 34, pad + 6)]
+        draw.polygon(pts, fill=(251, 191, 36, 255), outline=(254, 240, 138, 255), width=2)
+        draw.rectangle((cx - 34, pad + 2, cx + 34, pad + 9), fill=(217, 119, 6, 255))
+        draw.ellipse((cx - 4, 12, cx + 4, 20), fill=(34, 211, 238, 255))
+    elif frame_id == "frame_pixel_visor":
+        vy = pad + int(inner * 0.28)
+        vh = int(inner * 0.22)
+        draw.rounded_rectangle((pad + 6, vy, pad + inner - 6, vy + vh), radius=8, fill=(6, 182, 212, 115), outline=(34, 211, 238, 255), width=3)
+        draw.line((pad + 18, vy + vh // 2, s // 2 - 8, vy + vh // 2), fill=(165, 243, 252, 255), width=3)
+        draw.line((s // 2 + 8, vy + vh // 2, pad + inner - 18, vy + vh // 2), fill=(165, 243, 252, 255), width=3)
+    elif frame_id == "frame_plasma_orbit":
+        draw.arc((4, int(s * 0.28), s - 4, int(s * 0.72)), start=0, end=360, fill=(168, 85, 247, 230), width=3)
+        draw.ellipse((s - 18, int(s * 0.42), s - 6, int(s * 0.54)), fill=(34, 211, 238, 255))
+        draw.ellipse((6, int(s * 0.48), 16, int(s * 0.58)), fill=(244, 114, 182, 255))
+    elif frame_id == "frame_emerald_wings":
+        cy = s // 2
+        draw.polygon([(pad + 4, cy - 4), (2, cy - 28), (12, cy - 8), (0, cy + 4), (16, cy + 12), (6, cy + 26), (pad + 6, cy + 16)], fill=(16, 185, 129, 130), outline=(52, 211, 153, 255), width=2)
+        draw.polygon([(s - pad - 4, cy - 4), (s - 2, cy - 28), (s - 12, cy - 8), (s, cy + 4), (s - 16, cy + 12), (s - 6, cy + 26), (s - pad - 6, cy + 16)], fill=(16, 185, 129, 130), outline=(52, 211, 153, 255), width=2)
+    elif frame_id == "frame_sakura_halo":
+        cx = s // 2
+        draw.ellipse((cx - 42, 4, cx + 42, 20), outline=(249, 168, 212, 255), width=4)
+        draw.ellipse((pad - 2, pad + 6, pad + 8, pad + 16), fill=(244, 114, 182, 255))
+        draw.ellipse((s - pad - 8, pad + 4, s - pad + 2, pad + 14), fill=(34, 211, 238, 255))
+        draw.ellipse((s - pad - 4, s - pad - 14, s - pad + 6, s - pad - 4), fill=(251, 207, 232, 255))
+
+    return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(size, size))
+
+
+def _render_banner_cosmetic_ctk(
+    banner_data: str | None,
+    overlay_id: str,
+    width: int = 620,
+    height: int = 116,
+    radius: int = 10,
+) -> ctk.CTkImage:
+    """Renderiza el banner 3:1 + accesorio/overlay equipado o en vista previa (HiDPI 2x)."""
+    w, h = width * 2, height * 2
+    base_im = _decodificar_data_uri_rgba(banner_data)
+    if base_im is not None:
+        canvas = ImageOps.fit(base_im, (w, h), Image.Resampling.LANCZOS)
+    else:
+        canvas = Image.new("RGBA", (w, h), (15, 29, 49, 255))
+        d_bg = ImageDraw.Draw(canvas)
+        d_bg.ellipse((-80, -40, w // 2, h + 60), fill=(16, 185, 129, 32))
+        d_bg.ellipse((w // 2, -60, w + 90, h + 40), fill=(6, 182, 212, 42))
+        try:
+            font = ImageFont.truetype("seguisb.ttf", 22)
+        except Exception:
+            font = ImageFont.load_default()
+        lbl = "INDISERV ANALYTICA"
+        bbox = d_bg.textbbox((0, 0), lbl, font=font)
+        d_bg.text(((w - (bbox[2] - bbox[0])) // 2, (h - (bbox[3] - bbox[1])) // 2), lbl, fill=(148, 163, 184, 125), font=font)
+
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+
+    if overlay_id == "overlay_telemetry_grid":
+        for x in range(0, w, 40):
+            d.line((x, 0, x, h), fill=(34, 211, 238, 65), width=2)
+        for y in range(0, h, 40):
+            d.line((0, y, w, y), fill=(34, 211, 238, 65), width=2)
+    elif overlay_id == "overlay_laser_scan":
+        ly = h // 2
+        d.rectangle((0, ly - 16, w, ly + 16), fill=(34, 211, 238, 55))
+        d.line((0, ly, w, ly), fill=(165, 243, 252, 220), width=4)
+    elif overlay_id == "overlay_holo_prism":
+        d.polygon([(0, h), (int(w * 0.35), 0), (int(w * 0.52), 0), (int(w * 0.18), h)], fill=(34, 211, 238, 65))
+        d.polygon([(int(w * 0.42), h), (int(w * 0.72), 0), (int(w * 0.88), 0), (int(w * 0.58), h)], fill=(168, 85, 247, 65))
+        d.polygon([(int(w * 0.75), h), (w, int(h * 0.15)), (w, int(h * 0.65)), (int(w * 0.9), h)], fill=(251, 191, 36, 55))
+    elif overlay_id == "overlay_cyber_rain":
+        for idx, pct in enumerate((0.08, 0.18, 0.29, 0.41, 0.53, 0.64, 0.76, 0.88)):
+            rx = int(w * pct)
+            ry = (idx * 37) % max(40, h - 70)
+            d.line((rx, ry, rx, ry + 68), fill=(16, 185, 129, 215), width=4)
+            d.ellipse((rx - 3, ry + 64, rx + 3, ry + 70), fill=(165, 243, 252, 240))
+    elif overlay_id == "overlay_aurora_waves":
+        d.ellipse((-60, 10, int(w * 0.55), h + 40), fill=(16, 185, 129, 80))
+        d.ellipse((int(w * 0.3), -40, int(w * 0.85), h + 20), fill=(139, 92, 246, 85))
+        d.ellipse((int(w * 0.6), 20, w + 80, h + 50), fill=(34, 211, 238, 70))
+    elif overlay_id == "overlay_starfield_drift":
+        d.ellipse((int(w * 0.52), -20, int(w * 0.92), h + 20), fill=(139, 92, 246, 65))
+        for px, py, r in ((0.12, 0.24, 4), (0.26, 0.64, 3), (0.44, 0.28, 5), (0.61, 0.58, 4), (0.78, 0.26, 4), (0.89, 0.66, 3)):
+            cx, cy = int(w * px), int(h * py)
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, 240))
+    elif overlay_id == "overlay_circuit_corners":
+        m, arm = 18, 74
+        for lines in (
+            [(m, m + arm), (m, m), (m + arm, m)],
+            [(w - m, m + arm), (w - m, m), (w - m - arm, m)],
+            [(m, h - m - arm), (m, h - m), (m + arm, h - m)],
+            [(w - m, h - m - arm), (w - m, h - m), (w - m - arm, h - m)],
+        ):
+            d.line(lines, fill=(34, 211, 238, 235), width=4)
+        for dx, dy in ((m + arm, m), (w - m - arm, m), (m + arm, h - m), (w - m - arm, h - m)):
+            d.ellipse((dx - 5, dy - 5, dx + 5, dy + 5), fill=(16, 185, 129, 255))
+    elif overlay_id == "overlay_sakura_petals":
+        for px, py in ((0.1, 0.25), (0.24, 0.62), (0.42, 0.34), (0.58, 0.72), (0.76, 0.28), (0.89, 0.56)):
+            cx, cy = int(w * px), int(h * py)
+            d.ellipse((cx - 9, cy - 5, cx + 9, cy + 5), fill=(249, 168, 212, 225))
+    elif overlay_id == "overlay_gold_confetti":
+        for px, py in ((0.14, 0.3), (0.29, 0.68), (0.47, 0.26), (0.63, 0.6), (0.79, 0.32), (0.91, 0.7)):
+            cx, cy = int(w * px), int(h * py)
+            d.polygon([(cx, cy - 8), (cx + 7, cy), (cx, cy + 8), (cx - 7, cy)], fill=(251, 191, 36, 240))
+
+    canvas = Image.alpha_composite(canvas, ov)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=radius * 2, fill=255)
+    canvas.putalpha(mask)
+    return ctk.CTkImage(light_image=canvas, dark_image=canvas, size=(width, height))
 
 
 def _comprimir_imagen_avatar(ruta: str) -> str:
@@ -512,31 +703,68 @@ class ModalesMixin:
         lbl_av_msg = ctk.CTkLabel(t_perf, text="", font=F_SMALL, text_color=P["texto_sec"])
         lbl_av_msg.pack(anchor="w", padx=16, pady=(4, 4))
 
-        def _pintar_avatar_modal(av_data: str | None):
+        _preview_state = {"field": None, "item_id": None, "label": None}
+
+        def _valor_visual(slot: str, default: str) -> str:
+            if _preview_state["field"] == slot and _preview_state["item_id"]:
+                return str(_preview_state["item_id"])
+            return str(self.usuario_activo_info.get(slot) or default)
+
+        def _pintar_avatar_modal(av_data: str | None = None):
             if not v.winfo_exists():
                 return
-            img = self._decodificar_avatar_ctk(av_data, size=92, cache_key="modal_account")
-            if img is not None:
-                lbl_av.configure(image=img, text="", fg_color="transparent")
-            else:
-                nick_txt = str(self.usuario_activo_info.get("nickname") or dni or "OP").strip()
-                lbl_av.configure(image=None, text=nick_txt[:2].upper(), fg_color=P["card_alt"])
+            av_src = av_data if av_data is not None else self.usuario_activo_info.get("avatar_data")
+            nick_txt = str(self.usuario_activo_info.get("nickname") or dni or "OP").strip()
+            fr_id = _valor_visual("equipped_frame", "frame_none")
+            img = _render_avatar_cosmetic_ctk(av_src, nick_txt, fr_id, size=92)
+            lbl_av.configure(image=img, text="", fg_color="transparent")
+            if lbl_prev_av.winfo_exists():
+                img_prev = _render_avatar_cosmetic_ctk(av_src, nick_txt, fr_id, size=68)
+                lbl_prev_av.configure(image=img_prev, text="", fg_color="transparent")
 
-        def _pintar_banner_modal(bn_data: str | None):
+        def _pintar_banner_modal(bn_data: str | None = None):
             if not v.winfo_exists():
                 return
-            img = self._decodificar_banner_ctk(bn_data, width=620, height=116, cache_key="modal_banner")
-            if img is not None:
-                lbl_banner.configure(image=img, text="", fg_color="transparent")
-            else:
-                lbl_banner.configure(
-                    image=None,
-                    text="INDISERV ANALYTICA · PORTADA DE PERFIL",
-                    fg_color=P["card_alt"],
-                )
+            bn_src = bn_data if bn_data is not None else self.usuario_activo_info.get("banner_data")
+            ov_id = _valor_visual("equipped_overlay", "overlay_none")
+            img = _render_banner_cosmetic_ctk(bn_src, ov_id, width=620, height=116)
+            lbl_banner.configure(image=img, text="", fg_color="transparent")
+            if lbl_prev_banner.winfo_exists():
+                img_prev = _render_banner_cosmetic_ctk(bn_src, ov_id, width=500, height=92)
+                lbl_prev_banner.configure(image=img_prev, text="", fg_color="transparent")
 
-        _pintar_avatar_modal(info.get("avatar_data"))
-        _pintar_banner_modal(info.get("banner_data"))
+        def _aplicar_tema_y_meta_preview():
+            if not v.winfo_exists():
+                return
+            th_id = _valor_visual("equipped_theme", "theme_emerald")
+            th_col = _THEME_BORDERS.get(th_id, P["borde"])
+            fila_av.configure(border_color=th_col)
+            if sec_preview.winfo_exists():
+                sec_preview.configure(border_color=th_col)
+            st_v = _STATUS_LABELS.get(self.usuario_activo_info.get("operator_status", "online"), "🟢 En línea")
+            bg_v = _BADGE_LABELS.get(_valor_visual("equipped_badge", "badge_none"), "")
+            fr_v = _FRAME_LABELS.get(_valor_visual("equipped_frame", "frame_none"), "")
+            ov_v = _OVERLAY_LABELS.get(_valor_visual("equipped_overlay", "overlay_none"), "")
+            extras_v = " · ".join(x for x in (bg_v, fr_v, ov_v) if x)
+            lbl_live_meta.configure(text=f"{st_v}   {extras_v}".strip())
+            if lbl_prev_meta.winfo_exists():
+                nk_p = str(self.usuario_activo_info.get("nickname") or "Operador")
+                if self.usuario_activo_info.get("plan_tier") == "pro":
+                    nk_p = f"{nk_p} [PRO ✓]"
+                lbl_prev_meta.configure(text=f"{nk_p}  ·  {st_v}" + (f"  ·  {extras_v}" if extras_v else ""))
+            if lbl_prev_tag.winfo_exists():
+                if _preview_state["item_id"]:
+                    lbl_prev_tag.configure(
+                        text=f"👁 Vista previa activa: {_preview_state['label']}",
+                        text_color=P["violeta"],
+                    )
+                    btn_clear_prev.pack(side="right", padx=8)
+                else:
+                    lbl_prev_tag.configure(
+                        text="Vista previa en vivo de tu Perfil y Portada",
+                        text_color=P["cian"],
+                    )
+                    btn_clear_prev.pack_forget()
 
         _sync_vivo_cbs: list = []
 
@@ -767,6 +995,57 @@ class ModalesMixin:
         scroll_vivo.pack(fill="both", expand=True, padx=10, pady=(6, 8))
         habilitar_scroll_fluido(scroll_vivo)
 
+        sec_preview = ctk.CTkFrame(
+            scroll_vivo,
+            fg_color=P["surface"],
+            corner_radius=10,
+            border_width=2,
+            border_color=_THEME_BORDERS.get(str(info.get("equipped_theme") or "theme_emerald"), P["borde"]),
+        )
+        sec_preview.pack(fill="x", padx=6, pady=(4, 8))
+        prev_hdr = ctk.CTkFrame(sec_preview, fg_color="transparent")
+        prev_hdr.pack(fill="x", padx=12, pady=(8, 4))
+        lbl_prev_tag = ctk.CTkLabel(
+            prev_hdr,
+            text="Vista previa en vivo de tu Perfil y Portada",
+            font=F_CAPTION,
+            text_color=P["cian"],
+            anchor="w",
+        )
+        lbl_prev_tag.pack(side="left", fill="x", expand=True)
+
+        def _limpiar_vista_previa():
+            _preview_state["field"] = None
+            _preview_state["item_id"] = None
+            _preview_state["label"] = None
+            _pintar_avatar_modal()
+            _pintar_banner_modal()
+            _aplicar_tema_y_meta_preview()
+
+        btn_clear_prev = boton(
+            prev_hdr, "✖ Quitar vista previa", _limpiar_vista_previa,
+            variante="util", width=148, height=24, font=F_CAPTION
+        )
+
+        prev_body = ctk.CTkFrame(sec_preview, fg_color="transparent")
+        prev_body.pack(fill="x", padx=12, pady=(0, 8))
+        lbl_prev_av = ctk.CTkLabel(prev_body, text="", width=68, height=68, fg_color="transparent")
+        lbl_prev_av.pack(side="left", padx=(0, 10))
+        lbl_prev_banner = ctk.CTkLabel(prev_body, text="", width=500, height=92, fg_color="transparent")
+        lbl_prev_banner.pack(side="left", fill="x", expand=True)
+        lbl_prev_meta = ctk.CTkLabel(
+            sec_preview,
+            text=str(info.get("nickname") or "Operador"),
+            font=F_CAPTION,
+            text_color=P["texto_sec"],
+            anchor="w",
+        )
+        lbl_prev_meta.pack(fill="x", padx=12, pady=(0, 8))
+
+        _pintar_avatar_modal(info.get("avatar_data"))
+        _pintar_banner_modal(info.get("banner_data"))
+        _aplicar_tema_y_meta_preview()
+
         sec_ident = ctk.CTkFrame(
             scroll_vivo, fg_color=P["surface"], corner_radius=10, border_width=1, border_color=P["borde"]
         )
@@ -943,15 +1222,7 @@ class ModalesMixin:
                             "equipped_theme": pr.get("equipped_theme") or "theme_emerald",
                             "equipped_badge": pr.get("equipped_badge") or "badge_none",
                         })
-                        fila_av.configure(
-                            border_color=_THEME_BORDERS.get(self.usuario_activo_info["equipped_theme"], P["borde"])
-                        )
-                        st_eq = _STATUS_LABELS.get(self.usuario_activo_info.get("operator_status", "online"), "🟢 En línea")
-                        bg_eq = _BADGE_LABELS.get(self.usuario_activo_info["equipped_badge"], "")
-                        fr_eq = _FRAME_LABELS.get(self.usuario_activo_info["equipped_frame"], "")
-                        ov_eq = _OVERLAY_LABELS.get(self.usuario_activo_info["equipped_overlay"], "")
-                        extras_eq = " · ".join(x for x in (bg_eq, fr_eq, ov_eq) if x)
-                        lbl_live_meta.configure(text=f"{st_eq}   {extras_eq}".strip())
+                        _limpiar_vista_previa()
                         lbl_store_msg.configure(text=f"✔ Equipado: {item_label}.", text_color=COLOR_OK)
                         _cargar_tienda_bg()
                     else:
@@ -963,6 +1234,28 @@ class ModalesMixin:
                 self._post_ui(_apply)
 
             threading.Thread(target=_bg, daemon=True).start()
+
+        def _probar_cosmetico(item_row: dict):
+            cat = str(item_row.get("category") or "")
+            field = _cat_to_field.get(cat)
+            iid = str(item_row.get("item_id") or "")
+            item_label = str(item_row.get("nombre") or item_row.get("name") or iid)
+            if not field:
+                return
+            if _preview_state["field"] == field and _preview_state["item_id"] == iid:
+                _limpiar_vista_previa()
+                lbl_store_msg.configure(text="Vista previa desactivada.", text_color=P["texto_sec"])
+                return
+            _preview_state["field"] = field
+            _preview_state["item_id"] = iid
+            _preview_state["label"] = item_label
+            _pintar_avatar_modal()
+            _pintar_banner_modal()
+            _aplicar_tema_y_meta_preview()
+            lbl_store_msg.configure(
+                text=f"👁 Vista previa activa arriba: {item_label}.",
+                text_color=P["violeta"],
+            )
 
         def _comprar_cosmetico(item_row: dict):
             iid = str(item_row.get("item_id") or "")
@@ -1086,7 +1379,17 @@ class ModalesMixin:
                                 width=104,
                                 height=28,
                                 font=F_CAPTION,
-                            ).pack(side="right", padx=10)
+                            ).pack(side="right", padx=(4, 10))
+                        if field:
+                            boton(
+                                row,
+                                "👁 Probar",
+                                (lambda _it=it: _probar_cosmetico(_it)),
+                                variante="util",
+                                width=76,
+                                height=28,
+                                font=F_CAPTION,
+                            ).pack(side="right", padx=(6, 0))
 
                 self._post_ui(_apply)
 
