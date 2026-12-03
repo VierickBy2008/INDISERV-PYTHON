@@ -18,6 +18,10 @@ from core.mantenimiento import (
     limpiar_temporales_seguros,
     benchmark_disco_rapido,
     benchmark_internet_rapido,
+    detectar_entorno_bios,
+    obtener_advertencias_bios,
+    reiniciar_a_bios_uefi,
+    activar_virtualizacion_windows,
 )
 from core.ui_theme import (
     P,
@@ -1342,3 +1346,218 @@ class DashboardMixin:
             btn_b_row, "⚡ Medir Velocidad Disco", _correr_bench, variante="azul", width=190, height=32, font=F_SMALL
         )
         btn_bench_go.pack(side="left")
+
+        # 4. ASISTENTE BIOS / UEFI & VIRTUALIZACIÓN (CON 3 ADVERTENCIAS FUNDAMENTADAS)
+        guia_bios = detectar_entorno_bios(hw)
+        card_bios = tarjeta(scroll)
+        card_bios.pack(fill="x", padx=6, pady=(0, 12))
+
+        hdr_bios = ctk.CTkFrame(card_bios, fg_color="transparent")
+        hdr_bios.pack(fill="x", padx=14, pady=(12, 4))
+        overline(hdr_bios, "🛡️ Asistente BIOS / UEFI & Virtualización", color=P["cian"]).pack(
+            side="left", fill="x", expand=True
+        )
+        Badge(
+            hdr_bios,
+            guia_bios["estado_virt"].upper(),
+            tipo="ok" if guia_bios["virt_activa"] else "warn",
+        ).pack(side="right", padx=(6, 0))
+        Badge(
+            hdr_bios,
+            guia_bios["firmware"].upper(),
+            tipo="info" if guia_bios["es_uefi"] else "warn",
+        ).pack(side="right")
+
+        ctk.CTkLabel(
+            card_bios,
+            text=(
+                f"Placa detectada: {guia_bios['mb_vendor']} (BIOS {guia_bios['bios_version']})  ·  "
+                f"Procesador: {guia_bios['cpu_vendor']}  ·  Tecla manual: {guia_bios['tecla_bios']}"
+            ),
+            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=780
+        ).pack(fill="x", padx=14, pady=(2, 6))
+
+        box_rutas = ctk.CTkFrame(
+            card_bios, fg_color=P["card_alt"], corner_radius=8, border_width=1, border_color=P["borde"]
+        )
+        box_rutas.pack(fill="x", padx=14, pady=(0, 8))
+        ctk.CTkLabel(
+            box_rutas,
+            text=f"🔹 Ruta Virtualización (VT-x / AMD-V):  {guia_bios['ruta_virt']}",
+            font=F_SMALL, text_color=P["texto"], anchor="w", justify="left", wraplength=750
+        ).pack(fill="x", padx=12, pady=(8, 2))
+        ctk.CTkLabel(
+            box_rutas,
+            text=f"🔹 Ruta RAM XMP / DOCP / EXPO:  {guia_bios['ruta_xmp']}",
+            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=750
+        ).pack(fill="x", padx=12, pady=(0, 8))
+
+        lbl_bios_msg = ctk.CTkLabel(
+            card_bios,
+            text=(
+                "Por seguridad de hardware, Windows no permite encender VT-x/AMD-V sin entrar a la BIOS. "
+                "Puedes saltar directo a la BIOS tras leer 3 advertencias de seguridad, o activar el módulo de Windows (WSL2/VM) sin entrar a la BIOS."
+            ),
+            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=780
+        )
+        lbl_bios_msg.pack(fill="x", padx=14, pady=(0, 8))
+
+        def _abrir_modal_advertencias_bios():
+            if not guia_bios["soporta_salto_uefi"]:
+                lbl_bios_msg.configure(
+                    text=(
+                        f"Tu equipo arranca en modo {guia_bios['firmware']} (no UEFI), por lo que Windows no soporta salto automático (/fw). "
+                        f"Reinicia manualmente y presiona repetidamente {guia_bios['tecla_bios']} al encender."
+                    ),
+                    text_color=P["ambar"],
+                )
+                return
+
+            advertencias = obtener_advertencias_bios(guia_bios)
+            paso_idx = [0]
+
+            win = ctk.CTkToplevel(self)
+            win.title("IndiServ Analytica — Advertencias de Seguridad antes de BIOS/UEFI")
+            win.geometry("620x470")
+            win.resizable(False, False)
+            win.configure(fg_color=P["bg"])
+            win.transient(self)
+            try:
+                win.grab_set()
+            except Exception:
+                pass
+
+            # Cabecera con indicador de progreso (1/3, 2/3, 3/3)
+            top_w = ctk.CTkFrame(win, fg_color=P["surface"], corner_radius=0)
+            top_w.pack(fill="x")
+            lbl_step_badge = ctk.CTkLabel(
+                top_w, text="⚠️ ADVERTENCIA 1 DE 3", font=("Segoe UI", 11, "bold"), text_color=P["ambar"]
+            )
+            lbl_step_badge.pack(anchor="w", padx=18, pady=(12, 2))
+            lbl_step_title = ctk.CTkLabel(
+                top_w, text="", font=F_H3, text_color=P["texto"], anchor="w", wraplength=580, justify="left"
+            )
+            lbl_step_title.pack(fill="x", padx=18, pady=(0, 10))
+
+            prog_bar = ctk.CTkProgressBar(win, height=6, progress_color=P["ambar"], fg_color=P["borde"])
+            prog_bar.pack(fill="x", padx=18, pady=(10, 6))
+
+            body_w = ctk.CTkFrame(
+                win, fg_color=P["card"], corner_radius=10, border_width=1, border_color=P["borde_fuerte"]
+            )
+            body_w.pack(fill="both", expand=True, padx=18, pady=6)
+
+            lbl_resumen = ctk.CTkLabel(
+                body_w, text="", font=("Segoe UI", 12, "bold"), text_color=P["cian"],
+                anchor="w", justify="left", wraplength=545
+            )
+            lbl_resumen.pack(fill="x", padx=14, pady=(12, 6))
+
+            lbl_fund = ctk.CTkLabel(
+                body_w, text="", font=F_SMALL, text_color=P["texto_sec"],
+                anchor="w", justify="left", wraplength=545
+            )
+            lbl_fund.pack(fill="x", padx=14, pady=(0, 10))
+
+            var_acepto = tk.BooleanVar(value=False)
+            chk_final = ctk.CTkCheckBox(
+                body_w,
+                text="Confirmo que cerré mis archivos, entendí las 3 advertencias y deseo reiniciar directo a la BIOS.",
+                variable=var_acepto,
+                font=F_CAPTION,
+                text_color=P["texto"],
+                fg_color=P["primario"],
+                hover_color=P["primario_h"],
+            )
+
+            foot_w = ctk.CTkFrame(win, fg_color="transparent")
+            foot_w.pack(fill="x", padx=18, pady=(6, 14))
+
+            def _actualizar_estado_final(*_):
+                if paso_idx[0] == len(advertencias) - 1:
+                    btn_next.configure(state="normal" if var_acepto.get() else "disabled")
+
+            var_acepto.trace_add("write", _actualizar_estado_final)
+
+            def _render_paso():
+                idx = paso_idx[0]
+                adv = advertencias[idx]
+                es_ultimo = idx == len(advertencias) - 1
+                col_step = P["rojo"] if es_ultimo else P["ambar"]
+                lbl_step_badge.configure(text=f"⚠️ ADVERTENCIA {adv['paso']} DE {adv['total']}", text_color=col_step)
+                lbl_step_title.configure(text=adv["titulo"])
+                prog_bar.configure(progress_color=col_step)
+                prog_bar.set(adv["paso"] / adv["total"])
+                lbl_resumen.configure(text=adv["resumen"])
+                lbl_fund.configure(text=adv["fundamento"])
+                btn_next.configure(text=adv["boton"])
+                btn_prev.configure(state="normal" if idx > 0 else "disabled")
+                if es_ultimo:
+                    var_acepto.set(False)
+                    chk_final.pack(fill="x", padx=14, pady=(4, 10))
+                    btn_next.configure(state="disabled")
+                else:
+                    chk_final.pack_forget()
+                    btn_next.configure(state="normal")
+
+            def _ir_atras():
+                if paso_idx[0] > 0:
+                    paso_idx[0] -= 1
+                    _render_paso()
+
+            def _ir_siguiente():
+                if paso_idx[0] < len(advertencias) - 1:
+                    paso_idx[0] += 1
+                    _render_paso()
+                    return
+                # Último paso confirmado -> ejecutar salto UEFI con UAC
+                win.destroy()
+                res_fw = reiniciar_a_bios_uefi()
+                if res_fw.get("ok"):
+                    lbl_bios_msg.configure(
+                        text="✔ Reinicio directo a BIOS/UEFI programado. Windows se reiniciará ahora.",
+                        text_color=P["primario"],
+                    )
+                else:
+                    lbl_bios_msg.configure(
+                        text=f"✖ {res_fw.get('error', 'No se pudo iniciar el reinicio a UEFI.')}",
+                        text_color=P["rojo"],
+                    )
+
+            boton(foot_w, "Cancelar", win.destroy, variante="neutro", width=95, height=34, font=F_SMALL).pack(
+                side="left"
+            )
+            btn_prev = boton(foot_w, "← Atrás", _ir_atras, variante="neutro", width=95, height=34, font=F_SMALL)
+            btn_prev.pack(side="left", padx=(8, 0))
+            btn_next = boton(foot_w, "", _ir_siguiente, variante="ambar", width=360, height=34, font=F_SMALL)
+            btn_next.pack(side="right")
+
+            _render_paso()
+
+        def _activar_vm_windows():
+            res_vm = activar_virtualizacion_windows()
+            if res_vm.get("ok"):
+                lbl_bios_msg.configure(
+                    text="✔ Consola elevada abierta para habilitar VirtualMachinePlatform + WSL2 en Windows (sin entrar a la BIOS).",
+                    text_color=P["primario"],
+                )
+            else:
+                lbl_bios_msg.configure(
+                    text=f"✖ {res_vm.get('error', 'No se pudo activar la virtualización de Windows.')}",
+                    text_color=P["rojo"],
+                )
+
+        btn_bios_row = ctk.CTkFrame(card_bios, fg_color="transparent")
+        btn_bios_row.pack(fill="x", padx=14, pady=(0, 12))
+        boton(
+            btn_bios_row,
+            "🛡️ Reiniciar directo a BIOS / UEFI (3 advertencias)",
+            _abrir_modal_advertencias_bios,
+            variante="ambar", width=330, height=34, font=F_SMALL,
+        ).pack(side="left", padx=(0, 8))
+        boton(
+            btn_bios_row,
+            "⚙️ Activar Virtualización Windows (DISM / WSL2)",
+            _activar_vm_windows,
+            variante="azul", width=310, height=34, font=F_SMALL,
+        ).pack(side="left")

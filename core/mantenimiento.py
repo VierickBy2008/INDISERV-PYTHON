@@ -8,11 +8,13 @@ Seguridad estricta:
 
 from __future__ import annotations
 
+import ctypes
 import http.client
 import json
 import os
 import secrets
 import ssl
+import sys
 import tempfile
 import threading
 import time
@@ -566,3 +568,199 @@ def benchmark_internet_rapido(on_progreso=None, on_sample=None, cancel_event=Non
         "isp": isp_name,
         "server": server_label,
     }
+
+
+def detectar_entorno_bios(hw: dict | None = None) -> dict:
+    """
+    Detecta el tipo de firmware (UEFI vs Legacy), fabricante de placa base,
+    estado de virtualización (VT-x / AMD-V) y la ruta exacta del menú BIOS.
+    """
+    hw = hw or {}
+    firmware = "Desconocido"
+    es_uefi = False
+    if sys.platform == "win32":
+        try:
+            fw_val = ctypes.c_uint(0)
+            ok = ctypes.windll.kernel32.GetFirmwareType(ctypes.byref(fw_val))
+            if ok:
+                if fw_val.value == 2:
+                    firmware = "UEFI"
+                    es_uefi = True
+                elif fw_val.value == 1:
+                    firmware = "BIOS Legacy (MBR)"
+                    es_uefi = False
+        except Exception:
+            pass
+        if firmware == "Desconocido":
+            env_fw = str(os.environ.get("firmware_type", "")).strip().upper()
+            if env_fw == "UEFI":
+                firmware = "UEFI"
+                es_uefi = True
+            elif env_fw:
+                firmware = "BIOS Legacy (MBR)"
+
+    cpu_txt = f"{hw.get('cpu_nombre', '')} {hw.get('cpu', '')} {hw.get('cpu_fabricante', '')}".upper()
+    cpu_vendor = "AMD" if ("AMD" in cpu_txt or "RYZEN" in cpu_txt) else ("Intel" if ("INTEL" in cpu_txt or "CORE" in cpu_txt) else "Desconocido")
+
+    mb_raw = str(hw.get("mb_fabricante") or hw.get("fabricante") or hw.get("placa_base") or "Genérica").strip()
+    mb_up = mb_raw.upper()
+
+    if "ASUS" in mb_up:
+        tecla = "F2 o Supr (Del)"
+        ruta_virt = "Advanced → CPU Configuration → SVM Mode → Enabled" if cpu_vendor == "AMD" else "Advanced → CPU Configuration → Intel (VMX) Virtualization Technology → Enabled"
+        ruta_xmp = "Ai Tweaker → Ai Overclock Tuner → DOCP / EXPO / XMP"
+    elif "MSI" in mb_up or "MICRO-STAR" in mb_up:
+        tecla = "Supr (Del)"
+        ruta_virt = "OC → CPU Features → SVM Mode → Enabled" if cpu_vendor == "AMD" else "OC → CPU Features → Intel Virtualization Tech → Enabled"
+        ruta_xmp = "OC → A-XMP / EXPO → Profile 1"
+    elif "GIGABYTE" in mb_up or "AORUS" in mb_up:
+        tecla = "Supr (Del)"
+        ruta_virt = "Tweaker / M.I.T. → Advanced CPU Settings → SVM Mode → Enabled" if cpu_vendor == "AMD" else "Tweaker / M.I.T. → Advanced CPU Settings → Intel Virtualization Technology → Enabled"
+        ruta_xmp = "Tweaker → Extreme Memory Profile (X.M.P. / EXPO) → Profile 1"
+    elif "ASROCK" in mb_up:
+        tecla = "F2 o Supr (Del)"
+        ruta_virt = "Advanced → CPU Configuration → SVM Mode → Enabled" if cpu_vendor == "AMD" else "Advanced → CPU Configuration → Intel Virtualization Technology → Enabled"
+        ruta_xmp = "OC Tweaker → DRAM Profile Configuration → XMP / EXPO"
+    elif "LENOVO" in mb_up:
+        tecla = "F2 (o Fn+F2 / botón Novo)"
+        ruta_virt = "Configuration → AMD V Technology → Enabled" if cpu_vendor == "AMD" else "Configuration → Intel Virtual Technology → Enabled"
+        ruta_xmp = "No suele exponer XMP en laptops estándar (perfil JEDEC automático)"
+    elif "HP" in mb_up or "HEWLETT" in mb_up:
+        tecla = "F10 (o Esc → F10)"
+        ruta_virt = "System Configuration → Virtualization Technology (VTx / AMD-V) → Enabled"
+        ruta_xmp = "Performance / Memory → XMP Profile (solo modelos OMEN/Workstation)"
+    elif "DELL" in mb_up:
+        tecla = "F2"
+        ruta_virt = "Virtualization Support → Virtualization → Enable Intel Virtualization / AMD-V"
+        ruta_xmp = "Performance → XMP Memory (solo modelos Alienware/XPS compatibles)"
+    elif "ACER" in mb_up:
+        tecla = "F2"
+        ruta_virt = "Main / Advanced → AMD-V / Intel VTX → Enabled"
+        ruta_xmp = "Perfil automático (XMP solo en desktops Predator)"
+    else:
+        tecla = "Supr (Del) o F2"
+        ruta_virt = "Advanced → CPU Configuration → SVM Mode (AMD) / Intel Virtualization Technology (Intel)"
+        ruta_xmp = "Overclocking / Memory → XMP / DOCP / EXPO → Profile 1"
+
+    virt_raw = hw.get("cpu_virtualizacion")
+    if virt_raw is True:
+        estado_virt = "Activa en BIOS"
+    elif virt_raw is False:
+        estado_virt = "Desactivada en BIOS"
+    else:
+        estado_virt = "No reportada por WMI"
+
+    return {
+        "firmware": firmware,
+        "es_uefi": es_uefi,
+        "soporta_salto_uefi": bool(es_uefi and sys.platform == "win32"),
+        "cpu_vendor": cpu_vendor,
+        "mb_vendor": mb_raw,
+        "bios_version": str(hw.get("bios_version") or "?"),
+        "estado_virt": estado_virt,
+        "virt_activa": virt_raw is True,
+        "tecla_bios": tecla,
+        "ruta_virt": ruta_virt,
+        "ruta_xmp": ruta_xmp,
+    }
+
+
+def obtener_advertencias_bios(guia: dict) -> list[dict]:
+    """
+    Devuelve 3 advertencias fundamentadas, claras y progresivas que el usuario debe
+    leer y confirmar antes de reiniciar directamente hacia el firmware BIOS/UEFI.
+    """
+    ruta_v = guia.get("ruta_virt", "Advanced → CPU Configuration → Virtualization")
+    mb = guia.get("mb_vendor", "tu placa base")
+    return [
+        {
+            "paso": 1,
+            "total": 3,
+            "titulo": "Advertencia 1 de 3 · Estabilidad del Hardware y Arranque",
+            "resumen": "La BIOS/UEFI controla directamente el hardware antes de que cargue Windows.",
+            "fundamento": (
+                f"Activar únicamente la virtualización ({ruta_v}) es una operación segura. "
+                "Sin embargo, tocar parámetros ajenos —como voltajes del procesador, frecuencias manuales, "
+                "orden de arranque o modo de almacenamiento (AHCI / RAID / VMD)— puede provocar pantallas azules "
+                "o impedir que Windows arranque.\n\n"
+                f"Regla de oro para tu placa ({mb}): cambia SOLO la opción que necesitas y no modifiques "
+                "ningún otro menú. Si entras a un ajuste que no reconoces, presiona Esc y elige "
+                "«Discard Changes & Exit» (Descartar cambios)."
+            ),
+            "boton": "Entiendo el riesgo (1/3) → Siguiente",
+        },
+        {
+            "paso": 2,
+            "total": 3,
+            "titulo": "Advertencia 2 de 3 · Cierra tu Trabajo y Asegura la Energía",
+            "resumen": "El equipo se reiniciará de inmediato y un corte de luz al guardar puede dañar el ajuste.",
+            "fundamento": (
+                "Al confirmar el último paso, IndiServ ejecutará el comando oficial de Windows "
+                "«shutdown /r /fw /t 0», que cierra el sistema inmediatamente sin esperar a que guardes "
+                "archivos abiertos en Word, navegador, IDE o juegos.\n\n"
+                "Además, si estás en laptop, conecta el cargador antes de entrar: un apagón repentino "
+                "justo al guardar cambios en la memoria CMOS/NVRAM de la BIOS puede corromper la configuración "
+                "de arranque y obligar a resetear la placa."
+            ),
+            "boton": "Ya guardé todo y tengo energía (2/3) → Siguiente",
+        },
+        {
+            "paso": 3,
+            "total": 3,
+            "titulo": "Advertencia 3 de 3 · Cómo Navegar, Guardar y Recuperarte si Algo Falla",
+            "resumen": "Dentro de la BIOS el teclado manda, F10 guarda, y siempre existe vuelta atrás.",
+            "fundamento": (
+                "1) Navegación: en muchas BIOS el mouse no responde; usa las flechas, Enter para elegir y Esc para volver.\n"
+                f"2) Ruta objetivo: {ruta_v}\n"
+                "3) Guardar y salir: al terminar presiona F10 → «Save Changes & Exit» (Guardar y salir) y Windows iniciará normalmente.\n"
+                "4) Plan de rescate: si por error moviste otra opción y el equipo no arranca bien, vuelve a entrar a la BIOS "
+                "y elige «Load Optimized Defaults» (Cargar valores de fábrica) para restaurar todo a un estado seguro.\n\n"
+                "Al pulsar el botón final, Windows te mostrará la ventana oficial de Administrador (UAC) y reiniciará directo a la BIOS."
+            ),
+            "boton": "✅ Entiendo las 3 advertencias — Reiniciar directo a BIOS",
+        },
+    ]
+
+
+def reiniciar_a_bios_uefi() -> dict:
+    """
+    Solicita elevación UAC puntual en Windows y ejecuta `shutdown /r /fw /t 0`
+    para reiniciar directamente al menú de configuración del firmware UEFI.
+    """
+    if sys.platform != "win32":
+        return {"ok": False, "error": "El salto automático a BIOS/UEFI solo está disponible en Windows."}
+    try:
+        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", "shutdown.exe", "/r /fw /t 0", None, 1))
+        if rc > 32:
+            return {"ok": True}
+        if rc == 5:
+            return {"ok": False, "error": "Permiso de Administrador cancelado por el usuario (UAC)."}
+        return {"ok": False, "error": f"Windows no pudo programar el salto a UEFI (código {rc})."}
+    except Exception as exc:
+        return {"ok": False, "error": f"No se pudo invocar shutdown /r /fw: {exc}"}
+
+
+def activar_virtualizacion_windows() -> dict:
+    """
+    Solicita elevación UAC puntual y habilita en Windows la Plataforma de Máquina Virtual
+    (VirtualMachinePlatform) y WSL mediante DISM sin necesidad de entrar a la BIOS.
+    """
+    if sys.platform != "win32":
+        return {"ok": False, "error": "Esta acción solo está disponible en Windows."}
+    try:
+        cmd = (
+            "-NoProfile -ExecutionPolicy Bypass -Command "
+            "\"Write-Host 'Habilitando VirtualMachinePlatform y WSL en Windows...' -ForegroundColor Cyan; "
+            "dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart; "
+            "dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart; "
+            "Write-Host ''; Write-Host 'Listo. Reinicia Windows para aplicar los cambios.' -ForegroundColor Green; "
+            "Read-Host 'Presiona Enter para cerrar'\""
+        )
+        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe", cmd, None, 1))
+        if rc > 32:
+            return {"ok": True}
+        if rc == 5:
+            return {"ok": False, "error": "Permiso de Administrador cancelado por el usuario (UAC)."}
+        return {"ok": False, "error": f"No se pudo abrir la consola elevada de Windows (código {rc})."}
+    except Exception as exc:
+        return {"ok": False, "error": f"Error al ejecutar DISM: {exc}"}
