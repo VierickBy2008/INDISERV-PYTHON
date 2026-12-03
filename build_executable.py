@@ -301,18 +301,18 @@ def _build_native_stage(modules: list[tuple[str, Path]]) -> list[str]:
     return compiled_names
 
 
-def _verify_no_proprietary_bytecode(exe_name: str, compiled_modules: list[str]) -> None:
+def _verify_no_proprietary_bytecode(exe_name: str, compiled_modules: list[str], onedir: bool = False) -> None:
     """
-    Puerta anti-ingeniería inversa: verifica en PYZ-00.toc y Analysis-00.toc que
+    Puerta anti-ingeniería inversa: verifica en PYZ-00.toc y PKG/Analysis TOC que
     0 módulos propietarios estén en bytecode (.pyc) y todos sean binarios nativos (.pyd/.so).
     """
     pyz_toc = PYI_WORK_DIR / exe_name / "PYZ-00.toc"
-    pkg_toc = PYI_WORK_DIR / exe_name / "PKG-00.toc"
-    if not pyz_toc.is_file() or not pkg_toc.is_file():
+    bin_toc = PYI_WORK_DIR / exe_name / ("Analysis-00.toc" if onedir else "PKG-00.toc")
+    if not pyz_toc.is_file() or not bin_toc.is_file():
         raise RuntimeError(f"No se encontraron TOCs de verificación en {PYI_WORK_DIR / exe_name}")
 
     pyz_text = pyz_toc.read_text(encoding="utf-8", errors="replace")
-    pkg_text = pkg_toc.read_text(encoding="utf-8", errors="replace")
+    pkg_text = bin_toc.read_text(encoding="utf-8", errors="replace")
 
     leaked_pyz = [m for m in compiled_modules if f"'{m}'" in pyz_text or f'"{m}"' in pyz_text]
     if leaked_pyz:
@@ -340,6 +340,7 @@ def _verify_no_proprietary_bytecode(exe_name: str, compiled_modules: list[str]) 
 
 def main() -> int:
     sep = ";" if sys.platform == "win32" else ":"
+    use_onedir = "--onedir" in sys.argv[1:]
 
     if sys.platform == "win32":
         exe_name = "IndiServ_Analytica"
@@ -363,8 +364,9 @@ def main() -> int:
         "-m",
         "PyInstaller",
         "--noconfirm",
-        "--onefile",
+        "--onedir" if use_onedir else "--onefile",
         "--windowed",
+        "--noupx",
         "--optimize",
         "2",
         "--name",
@@ -384,7 +386,14 @@ def main() -> int:
         "--collect-data",
         "certifi",
     ]
-    if sys.platform != "win32" and shutil.which("strip"):
+    if sys.platform == "win32":
+        ico_path = STAGE_DIR / "assets" / "indiserv.ico"
+        ver_path = ROOT / "version_info.txt"
+        if ico_path.is_file():
+            cmd.extend(["--icon", str(ico_path)])
+        if ver_path.is_file():
+            cmd.extend(["--version-file", str(ver_path)])
+    elif shutil.which("strip"):
         cmd.append("--strip")
 
     for mod in hidden:
@@ -392,13 +401,14 @@ def main() -> int:
 
     cmd.append(str(STAGE_DIR / "main.py"))
 
-    print(f"[Build] Empaquetando ejecutable nativo para '{sys.platform}' -> dist/{exe_name}")
+    modo = "onedir" if use_onedir else "onefile"
+    print(f"[Build] Empaquetando ejecutable nativo ({modo}) para '{sys.platform}' -> dist/{exe_name}")
     # Ejecutar desde STAGE_DIR para que PyInstaller nunca resuelva core/*.py o ui/*.py del árbol raíz
     res = subprocess.run(cmd, cwd=str(STAGE_DIR))
     if res.returncode != 0:
         return res.returncode
 
-    _verify_no_proprietary_bytecode(exe_name, compiled_modules)
+    _verify_no_proprietary_bytecode(exe_name, compiled_modules, onedir=use_onedir)
 
     if sys.platform != "win32":
         out_bin = ROOT / "dist" / exe_name
