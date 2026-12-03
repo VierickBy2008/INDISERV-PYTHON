@@ -2244,6 +2244,21 @@ class ModalesMixin:
 
                     def _exportar_html_pdf(_it=item, _u=url_3d, _tid=t_id, _eq=equipo, _sc=score, _st=st_val):
                         try:
+                            url_export = f"https://indiserv-web3d.vercel.app/?ticket={_tid}"
+                            incluir_st = False
+                            if _st:
+                                incluir_st = bool(
+                                    messagebox.askyesno(
+                                        "Privacidad del Enlace en Reporte Local",
+                                        "¿Desea incluir el enlace/QR temporal público de 72 h (#st=) dentro del archivo HTML local?\n\n"
+                                        "• Sí: cualquiera con este archivo podrá ver el ticket 3D durante 72 h sin iniciar sesión.\n"
+                                        "• No (Recomendado): guarda solo el enlace privado (?ticket=...) sin secretos en disco.",
+                                        default="no",
+                                        parent=win,
+                                    )
+                                )
+                                if incluir_st:
+                                    url_export = _u
                             base_dir = os.path.join(os.path.expanduser("~"), "Reportes_IndiServ")
                             os.makedirs(base_dir, exist_ok=True)
                             safe_id = "".join(c for c in str(_tid) if c.isalnum() or c in "-_")[:48] or "ticket"
@@ -2280,10 +2295,10 @@ class ModalesMixin:
                             qr_box = ""
                             try:
                                 import segno  # type: ignore
-                                qr_svg = segno.make(_u).svg_inline(scale=3, border=1, dark="#0f172a")
+                                qr_svg = segno.make(url_export).svg_inline(scale=3, border=1, dark="#0f172a")
                                 qr_box = (
                                     f"<div style='text-align:center;border:1px solid #cbd5e1;border-radius:10px;padding:6px;flex-shrink:0'>"
-                                    f"{qr_svg}<div style='font-size:9px;color:#475569;font-family:monospace'>Visor 3D QR{' (72 h)' if _st else ''}</div></div>"
+                                    f"{qr_svg}<div style='font-size:9px;color:#475569;font-family:monospace'>Visor 3D QR{' (72 h)' if incluir_st else ' (Privado)'}</div></div>"
                                 )
                             except Exception:
                                 qr_box = ""
@@ -2305,7 +2320,7 @@ class ModalesMixin:
                                 f"<strong>Almacenamiento:</strong> {_html.escape(str(_it.get('almacenamiento') or 'N/D'))}</div>"
                                 f"<div class='box'><strong>Diagnóstico:</strong> {_html.escape(str(_it.get('diagnostico') or 'Sin hallazgos críticos.'))}<br/><br/>"
                                 f"<strong>Solución:</strong> {_html.escape(str(_it.get('solucion') or 'Operación nominal.'))}</div>"
-                                f"<p>Visor 3D interactivo: <a href='{_html.escape(_u)}'>{_html.escape(_u)}</a></p>"
+                                f"<p>Visor 3D interactivo: <a href='{_html.escape(url_export)}'>{_html.escape(url_export)}</a></p>"
                                 "<button onclick='window.print()'>Imprimir / Guardar PDF</button>"
                                 "</body></html>"
                             )

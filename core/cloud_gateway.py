@@ -1035,6 +1035,21 @@ class CloudGateway:
                     "nickname": clean_nick,
                     "provider": provider,
                 }
+            if (otp_res.get("requires_otp") or otp_res.get("status") == "requires_otp") and otp_res.get("challenge_id"):
+                return {
+                    "ok": True,
+                    "autenticado": False,
+                    "requiere_dni": False,
+                    "requires_otp": True,
+                    "challenge_id": otp_res.get("challenge_id"),
+                    "masked_email": otp_res.get("masked_email") or clean_correo,
+                    "expires_in_sec": int(otp_res.get("expires_in_sec") or 600),
+                    "resend_cooldown_sec": int(otp_res.get("resend_cooldown_sec") or 60),
+                    "correo": clean_correo,
+                    "nickname": clean_nick,
+                    "provider": provider,
+                    "oauth_access_token": access_token,
+                }
             user = otp_res.get("user") or {}
             return {
                 "ok": True,
@@ -1098,6 +1113,21 @@ class CloudGateway:
         if otp_res.get("error_conexion"):
             return {"ok": False, "error_conexion": otp_res["error_conexion"]}
         if otp_res.get("ok"):
+            if (otp_res.get("requires_otp") or otp_res.get("status") == "requires_otp") and otp_res.get("challenge_id"):
+                return {
+                    "ok": True,
+                    "autenticado": False,
+                    "requires_otp": True,
+                    "challenge_id": otp_res.get("challenge_id"),
+                    "masked_email": otp_res.get("masked_email") or clean_correo,
+                    "expires_in_sec": int(otp_res.get("expires_in_sec") or 600),
+                    "resend_cooldown_sec": int(otp_res.get("resend_cooldown_sec") or 60),
+                    "dni": clean_dni,
+                    "correo": clean_correo,
+                    "nickname": clean_nick,
+                    "provider": provider,
+                    "oauth_access_token": access_token,
+                }
             u = otp_res.get("user") or {}
             return {
                 "ok": True,

@@ -1669,6 +1669,31 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
                     self._mostrar_splash_carga()
                     return
 
+                if res.get("ok") and res.get("requires_otp") and res.get("challenge_id"):
+                    reset_login_rate_limit()
+                    _otok = str(res.get("oauth_access_token") or "")
+                    _omail = str(res.get("correo") or "")
+                    _onick = str(res.get("nickname") or "Operador")
+                    _oprov = str(res.get("provider") or prov)
+                    _odni = str(res.get("dni") or dni_ingresado or "").strip()
+                    self.pantalla_verificacion_otp(
+                        challenge_id=str(res["challenge_id"]),
+                        masked_email=str(res.get("masked_email") or _omail or "tu correo registrado"),
+                        proposito="new_device",
+                        expires_in_sec=int(res.get("expires_in_sec") or 600),
+                        resend_cooldown_sec=int(res.get("resend_cooldown_sec") or 60),
+                        reenvio_cb=(
+                            (lambda: CloudGateway.completar_registro_oauth_dni(
+                                _otok, _odni, _omail, _onick, _oprov, self._device_hash, self._device_label
+                            ))
+                            if _odni
+                            else (lambda: CloudGateway.autenticar_operador_oauth(
+                                _otok, _omail, _onick, _oprov, self._device_hash, self._device_label
+                            ))
+                        ),
+                    )
+                    return
+
                 if res.get("ok") and res.get("requiere_dni"):
                     reset_login_rate_limit()
                     self.modal_completar_dni_oauth(res)
@@ -1785,6 +1810,24 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
                     state["busy"] = False
                     if not win.winfo_exists():
                         return
+                    if res.get("ok") and res.get("requires_otp") and res.get("challenge_id"):
+                        try:
+                            win.grab_release()
+                        except Exception:
+                            pass
+                        win.destroy()
+                        self.pantalla_verificacion_otp(
+                            challenge_id=str(res["challenge_id"]),
+                            masked_email=str(res.get("masked_email") or correo),
+                            proposito="new_device",
+                            expires_in_sec=int(res.get("expires_in_sec") or 600),
+                            resend_cooldown_sec=int(res.get("resend_cooldown_sec") or 60),
+                            reenvio_cb=lambda: CloudGateway.completar_registro_oauth_dni(
+                                oauth_token, dni_val, correo, nickname, prov, self._device_hash, self._device_label
+                            ),
+                        )
+                        return
+
                     if res.get("ok") and res.get("autenticado"):
                         try:
                             win.grab_release()
