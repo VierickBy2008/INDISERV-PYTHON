@@ -95,17 +95,24 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         if sock is None:
             raise ssl.SSLCertVerificationError("Socket TLS no disponible para validación SPKI.")
         get_chain = getattr(sock, "get_verified_chain", None)
-        if callable(get_chain):
-            chain = get_chain() or ()
-            pins = {_compute_der_spki_pin(der) for der in chain}
-            if SUPABASE_SPKI_PINS.isdisjoint(pins):
-                try:
-                    sock.close()
-                except Exception:
-                    pass
-                raise ssl.SSLCertVerificationError(
-                    "Pinning TLS SPKI rechazado: cadena de certificados no coincide con los pines autorizados."
-                )
+        if not callable(get_chain):
+            try:
+                sock.close()
+            except Exception:
+                pass
+            raise ssl.SSLCertVerificationError(
+                "Pinning TLS SPKI rechazado: el entorno Python/SSL no expone get_verified_chain (fail-closed)."
+            )
+        chain = get_chain() or ()
+        pins = {_compute_der_spki_pin(der) for der in chain}
+        if not pins or SUPABASE_SPKI_PINS.isdisjoint(pins):
+            try:
+                sock.close()
+            except Exception:
+                pass
+            raise ssl.SSLCertVerificationError(
+                "Pinning TLS SPKI rechazado: cadena de certificados no coincide con los pines autorizados."
+            )
 
 
 class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):

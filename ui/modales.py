@@ -1269,7 +1269,28 @@ class ModalesMixin:
                     if not v.winfo_exists():
                         return
                     if res.get("ok") and res.get("checkout_url"):
-                        webbrowser.open(str(res["checkout_url"]))
+                        from urllib.parse import urlparse
+                        raw_checkout = str(res["checkout_url"]).strip()
+                        parsed_chk = urlparse(raw_checkout)
+                        chk_host = (parsed_chk.hostname or "").lower()
+                        allowed_mp = (
+                            parsed_chk.scheme == "https"
+                            and (
+                                chk_host == "mercadopago.com"
+                                or chk_host.endswith(".mercadopago.com")
+                                or chk_host == "mercadopago.com.pe"
+                                or chk_host.endswith(".mercadopago.com.pe")
+                                or chk_host.endswith(".mercadolibre.com")
+                                or chk_host.endswith(".mercadolibre.com.pe")
+                            )
+                        )
+                        if not allowed_mp:
+                            lbl_store_msg.configure(
+                                text="✖ Enlace de pago bloqueado por seguridad: dominio fuera de lista blanca Mercado Pago.",
+                                text_color=COLOR_ERR,
+                            )
+                            return
+                        webbrowser.open(raw_checkout)
                         lbl_store_msg.configure(
                             text=f"💳 Pago abierto en navegador ({item_label}). Paga con Tarjeta o Yape y luego pulsa '🔄 Actualizar'.",
                             text_color=COLOR_OK,
@@ -2229,17 +2250,19 @@ class ModalesMixin:
                             out_path = os.path.join(base_dir, f"Reporte_{safe_id}.html")
                             uinfo = getattr(self, "usuario_activo_info", {}) or {}
                             is_pro = str(uinfo.get("plan_tier") or "").lower() == "pro"
-                            bn_uri = str(uinfo.get("banner_data") or "")
-                            av_uri = str(uinfo.get("avatar_data") or "")
+                            import re as _re
+                            _img_re = _re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+                            bn_uri = str(uinfo.get("banner_data") or "").strip()
+                            av_uri = str(uinfo.get("avatar_data") or "").strip()
                             banner_html = (
                                 f"<div style='width:100%;height:110px;border-radius:12px;overflow:hidden;margin-bottom:12px;border:1px solid #cbd5e1'>"
                                 f"<img src='{_html.escape(bn_uri)}' style='width:100%;height:100%;object-fit:cover;display:block'/></div>"
-                                if bn_uri.startswith("data:image/")
+                                if _img_re.match(bn_uri)
                                 else ""
                             )
                             av_html = (
                                 f"<img src='{_html.escape(av_uri)}' style='width:40px;height:40px;border-radius:999px;object-fit:cover;border:2px solid #cbd5e1'/>"
-                                if av_uri.startswith("data:image/")
+                                if _img_re.match(av_uri)
                                 else ""
                             )
                             chip = (
