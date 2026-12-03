@@ -4,6 +4,7 @@ ui/dashboard_tabs.py — Dashboard principal y sus 5 pestañas de telemetría.
 
 from __future__ import annotations
 
+import math
 import sys
 import threading
 import tkinter as tk
@@ -812,13 +813,16 @@ class DashboardMixin:
             ).pack(fill="x", padx=10, pady=(2, 8))
 
     def _tab_red(self, tab, hw: dict):
+        scroll = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroll.pack(fill="both", expand=True)
+
         adaptador = str(hw.get("adaptador_activo", "Ninguno"))
         ip = str(hw.get("ip_local", "N/A"))
         lat = str(hw.get("latencia_ms", "N/A"))
         lat_ms = self._num(lat, default=-1.0)
         conectado = adaptador not in ("", "Ninguno") and not lat.upper().startswith("N/A")
 
-        kpis = ctk.CTkFrame(tab, fg_color="transparent")
+        kpis = ctk.CTkFrame(scroll, fg_color="transparent")
         kpis.pack(fill="x", padx=8, pady=(6, 8))
         for c in range(3):
             kpis.grid_columnconfigure(c, weight=1, uniform="red")
@@ -841,8 +845,8 @@ class DashboardMixin:
             color=P["primario"] if 0 <= lat_ms < 100 else P["ambar"]
         ).grid(row=0, column=2, padx=4, sticky="nsew")
 
-        card = tarjeta(tab)
-        card.pack(fill="both", expand=True, padx=12, pady=4)
+        card = tarjeta(scroll)
+        card.pack(fill="x", padx=12, pady=4)
         overline(card, "Diagnóstico Rápido de Conectividad y Entorno", color=P["cian"]).pack(
             anchor="w", padx=14, pady=(12, 6)
         )
@@ -874,47 +878,212 @@ class DashboardMixin:
             variante="neutro", width=220, height=32, font=F_SMALL
         ).pack(side="left", padx=(0, 8))
 
-        # Test de Velocidad de Internet (Ping, Jitter, Bajada y Subida Mbps)
+        # Test de Velocidad de Internet estilo Ookla (Velocímetro en vivo + multi-flujo)
         box_net = ctk.CTkFrame(
-            card, fg_color=P["card_alt"], corner_radius=10, border_width=1, border_color=P["borde"]
+            card, fg_color=P["card_alt"], corner_radius=12, border_width=1, border_color=P["borde"]
         )
-        box_net.pack(fill="x", padx=14, pady=(2, 12))
+        box_net.pack(fill="x", padx=14, pady=(4, 14))
+
         hdr_net = ctk.CTkFrame(box_net, fg_color="transparent")
-        hdr_net.pack(fill="x", padx=12, pady=(8, 4))
-        overline(hdr_net, "⚡ Test de Velocidad de Internet (Bajada · Subida · Ping · Jitter)", color=P["primario"]).pack(
+        hdr_net.pack(fill="x", padx=14, pady=(10, 4))
+        overline(hdr_net, "⚡ SPEEDTEST DE INTERNET · MOTOR MULTI-FLUJO (ESTILO OOKLA)", color=P["cian"]).pack(
             side="left", fill="x", expand=True
         )
-        lbl_net_res = ctk.CTkLabel(
-            box_net,
-            text="Mide tu velocidad real en Mbps y estabilidad (ping/jitter) en memoria sin escribir en disco.",
-            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=760
+        lbl_net_srv = ctk.CTkLabel(
+            hdr_net, text="Servidor: Cloudflare Edge", font=F_CAPTION, text_color=P["texto_dim"]
         )
-        lbl_net_res.pack(fill="x", padx=12, pady=(0, 8))
+        lbl_net_srv.pack(side="right")
+
+        # Fila superior de 4 KPIs tipo Ookla (Ping, Jitter, Bajada, Subida)
+        kpi_net = ctk.CTkFrame(box_net, fg_color="transparent")
+        kpi_net.pack(fill="x", padx=14, pady=(2, 6))
+        for col_i in range(4):
+            kpi_net.grid_columnconfigure(col_i, weight=1, uniform="netkpi")
+
+        def _mk_net_kpi(col_idx: int, titulo: str, color: str):
+            f = ctk.CTkFrame(kpi_net, fg_color=P["surface"], corner_radius=8, border_width=1, border_color=P["borde"])
+            f.grid(row=0, column=col_idx, padx=3, sticky="ew")
+            ctk.CTkLabel(f, text=titulo, font=("Segoe UI", 9, "bold"), text_color=color).pack(pady=(5, 0))
+            val = ctk.CTkLabel(f, text="—", font=("Consolas", 14, "bold"), text_color=P["texto"])
+            val.pack(pady=(0, 5))
+            return val
+
+        lbl_kpi_ping = _mk_net_kpi(0, "PING (ms)", P["ambar"])
+        lbl_kpi_jit = _mk_net_kpi(1, "JITTER (ms)", P["texto_sec"])
+        lbl_kpi_dl = _mk_net_kpi(2, "↓ BAJADA (Mbps)", P["cian"])
+        lbl_kpi_ul = _mk_net_kpi(3, "↑ SUBIDA (Mbps)", P["violeta"])
+
+        # Velocímetro semicircular estilo Ookla (escala logarítmica 0..1000 Mbps)
+        body_net = ctk.CTkFrame(box_net, fg_color="transparent")
+        body_net.pack(fill="x", padx=14, pady=(2, 8))
+
+        canvas_w, canvas_h = 330, 195
+        cv_gauge = tk.Canvas(
+            body_net, width=canvas_w, height=canvas_h,
+            bg=P["card_alt"], highlightthickness=0, bd=0
+        )
+        cv_gauge.pack(side="left", padx=(4, 14))
+
+        _OOKLA_TICKS = [0, 5, 10, 25, 50, 100, 250, 500, 1000]
+
+        def _mbps_to_frac(mbps: float) -> float:
+            v = max(0.0, float(mbps or 0.0))
+            if v <= 0.0:
+                return 0.0
+            for idx in range(len(_OOKLA_TICKS) - 1):
+                lo, hi = _OOKLA_TICKS[idx], _OOKLA_TICKS[idx + 1]
+                if v <= hi:
+                    seg = (v - lo) / max(1e-6, hi - lo)
+                    return (idx + seg) / (len(_OOKLA_TICKS) - 1)
+            return 1.0
+
+        def _draw_ookla_gauge(mbps: float = 0.0, phase: str = "idle", subtext: str = "LISTO PARA MEDIR"):
+            if not cv_gauge.winfo_exists():
+                return
+            cv_gauge.delete("all")
+            cx, cy, r = canvas_w // 2, 132, 92
+            start_deg = 210.0
+            sweep_deg = 240.0
+
+            # Arco base (pista gris oscura)
+            cv_gauge.create_arc(
+                cx - r, cy - r, cx + r, cy + r,
+                start=start_deg, extent=-sweep_deg,
+                style=tk.ARC, outline="#1e293b", width=14
+            )
+
+            frac = _mbps_to_frac(mbps)
+            if phase == "download":
+                arc_col = "#06b6d4"
+            elif phase == "upload":
+                arc_col = "#a855f7"
+            elif phase == "done":
+                arc_col = "#10b981"
+            else:
+                arc_col = "#38bdf8"
+
+            if frac > 0.004:
+                cv_gauge.create_arc(
+                    cx - r, cy - r, cx + r, cy + r,
+                    start=start_deg, extent=-sweep_deg * frac,
+                    style=tk.ARC, outline=arc_col, width=14
+                )
+
+            # Marcas y etiquetas logarítmicas estilo Ookla
+            for idx, tv in enumerate(_OOKLA_TICKS):
+                tf = idx / (len(_OOKLA_TICKS) - 1)
+                ang_rad = math.radians(start_deg - sweep_deg * tf)
+                x_lbl = cx + (r + 22) * math.cos(ang_rad)
+                y_lbl = cy - (r + 22) * math.sin(ang_rad)
+                cv_gauge.create_text(
+                    x_lbl, y_lbl, text=str(tv),
+                    fill="#94a3b8", font=("Consolas", 8, "bold")
+                )
+
+            # Aguja dinámica
+            needle_rad = math.radians(start_deg - sweep_deg * frac)
+            nx = cx + (r - 16) * math.cos(needle_rad)
+            ny = cy - (r - 16) * math.sin(needle_rad)
+            cv_gauge.create_line(cx, cy, nx, ny, fill=arc_col, width=3, capstyle=tk.ROUND)
+            cv_gauge.create_oval(cx - 5, cy - 5, cx + 5, cy + 5, fill="#f8fafc", outline=arc_col, width=2)
+
+            # Lectura digital central
+            cv_gauge.create_text(
+                cx, cy + 28,
+                text=f"{mbps:.1f}" if mbps >= 100 else f"{mbps:.2f}",
+                fill="#f8fafc", font=("Consolas", 22, "bold")
+            )
+            cv_gauge.create_text(cx, cy + 48, text="Mbps", fill="#94a3b8", font=("Segoe UI", 9, "bold"))
+            cv_gauge.create_text(cx, cy - 36, text=subtext, fill=arc_col, font=("Segoe UI", 8, "bold"))
+
+        _draw_ookla_gauge(0.0, "idle", "PULSA GO PARA MEDIR")
+
+        # Panel lateral derecho: botón GO/Detener + estado y diagnóstico
+        side_net = ctk.CTkFrame(body_net, fg_color="transparent")
+        side_net.pack(side="left", fill="both", expand=True, pady=(8, 4))
+
+        lbl_net_res = ctk.CTkLabel(
+            side_net,
+            text="Mide tu velocidad real con 8 flujos de bajada y 4 de subida en paralelo (100% en memoria).",
+            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=340
+        )
+        lbl_net_res.pack(fill="x", pady=(4, 12))
+
+        cancel_ref: list[threading.Event | None] = [None]
 
         def _correr_speedtest():
-            btn_net.configure(state="disabled", text="Midiendo…")
-            lbl_net_res.configure(text="Iniciando test de velocidad contra Cloudflare…", text_color=P["cian"])
+            if cancel_ref[0] is not None:
+                cancel_ref[0].set()
+                cancel_ref[0] = None
+                btn_net.configure(text="▶  GO · MEDIR INTERNET")
+                lbl_net_res.configure(text="Prueba cancelada por el usuario.", text_color=P["texto_sec"])
+                _draw_ookla_gauge(0.0, "idle", "CANCELADO")
+                return
+
+            ev = threading.Event()
+            cancel_ref[0] = ev
+            btn_net.configure(text="■  DETENER TEST")
+            lbl_kpi_ping.configure(text="…")
+            lbl_kpi_jit.configure(text="…")
+            lbl_kpi_dl.configure(text="…")
+            lbl_kpi_ul.configure(text="…")
+            lbl_net_res.configure(text="Conectando con el nodo más cercano…", text_color=P["cian"])
+            _draw_ookla_gauge(0.0, "ping", "MIDIENDO PING…")
 
             def _on_prog(msg: str):
                 self._post_ui(lambda m=msg: lbl_net_res.winfo_exists() and lbl_net_res.configure(text=m, text_color=P["cian"]))
 
+            def _on_sample(s: dict):
+                def _upd():
+                    if not cv_gauge.winfo_exists():
+                        return
+                    ph = s.get("phase", "idle")
+                    val = float(s.get("mbps") or 0.0)
+                    if s.get("ping_ms"):
+                        lbl_kpi_ping.configure(text=f"{s['ping_ms']}")
+                    if s.get("jitter_ms") is not None and ph != "ping":
+                        lbl_kpi_jit.configure(text=f"{s['jitter_ms']}")
+                    if s.get("server"):
+                        isp_txt = f" · {s['isp']}" if s.get("isp") else ""
+                        lbl_net_srv.configure(text=f"{s['server']}{isp_txt}")
+                    if ph == "download":
+                        lbl_kpi_dl.configure(text=f"{val:.1f}")
+                        _draw_ookla_gauge(val, "download", "↓ MIDIENDO BAJADA")
+                    elif ph == "upload":
+                        if s.get("download_mbps"):
+                            lbl_kpi_dl.configure(text=f"{s['download_mbps']}")
+                        lbl_kpi_ul.configure(text=f"{val:.1f}")
+                        _draw_ookla_gauge(val, "upload", "↑ MIDIENDO SUBIDA")
+                    elif ph == "ping":
+                        _draw_ookla_gauge(0.0, "ping", "MIDIENDO LATENCIA")
+                self._post_ui(_upd)
+
             def _bg():
-                res = benchmark_internet_rapido(on_progreso=_on_prog)
+                res = benchmark_internet_rapido(on_progreso=_on_prog, on_sample=_on_sample, cancel_event=ev)
 
                 def _apply():
+                    cancel_ref[0] = None
                     if not lbl_net_res.winfo_exists():
                         return
-                    btn_net.configure(state="normal", text="⚡ Medir Internet")
+                    btn_net.configure(text="▶  GO · MEDIR DE NUEVO")
+                    if res.get("aborted"):
+                        return
                     if res.get("ok"):
+                        lbl_kpi_ping.configure(text=f"{res['ping_ms']}")
+                        lbl_kpi_jit.configure(text=f"{res['jitter_ms']}")
+                        lbl_kpi_dl.configure(text=f"{res['download_mbps']}")
+                        lbl_kpi_ul.configure(text=f"{res['upload_mbps']}")
+                        _draw_ookla_gauge(float(res["download_mbps"]), "done", "✔ TEST COMPLETADO")
                         lbl_net_res.configure(
                             text=(
-                                f"✔ Bajada: {res['download_mbps']} Mbps   ·   Subida: {res['upload_mbps']} Mbps   ·   "
-                                f"Ping: {res['ping_ms']} ms   ·   Jitter: {res['jitter_ms']} ms   ·   Pérdida: {res['loss_pct']}%\n"
-                                f"Diagnóstico: {res['perfil']}"
+                                f"✔ {res['perfil']}\n"
+                                f"Pérdida de paquetes: {res['loss_pct']}%  ·  "
+                                f"Bajada: {res['download_mbps']} Mbps  ·  Subida: {res['upload_mbps']} Mbps"
                             ),
                             text_color=P["primario"] if res.get("nivel") == "ok" else P["ambar"],
                         )
                     else:
+                        _draw_ookla_gauge(0.0, "idle", "ERROR DE RED")
                         lbl_net_res.configure(
                             text=f"✖ {res.get('error') or 'No se pudo completar el test de internet.'}",
                             text_color=P["rojo"],
@@ -925,10 +1094,10 @@ class DashboardMixin:
             threading.Thread(target=_bg, daemon=True).start()
 
         btn_net = boton(
-            hdr_net, "⚡ Medir Internet", _correr_speedtest,
-            variante="primario", width=155, height=28, font=F_CAPTION
+            side_net, "▶  GO · MEDIR INTERNET", _correr_speedtest,
+            variante="primario", width=210, height=38, font=F_SMALL
         )
-        btn_net.pack(side="right")
+        btn_net.pack(anchor="w")
 
     def _tab_ia_mantenimiento(self, tab, hw: dict):
         """Pestaña unificada: Auditoría Forense IA Desktop + Asistente de Upgrades + Limpiador Seguro & Benchmark."""
