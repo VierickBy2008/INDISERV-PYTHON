@@ -1750,10 +1750,12 @@ def calcular_health_score(hw: dict[str, Any]) -> int:
         score -= 10
 
     freq_actual = hw.get("frecuencia_actual_ghz", 0.0) or 0.0
-    if 0 < freq_actual < 1.5:
+    uso_cpu = float(hw.get("uso_cpu_total") or 0.0)
+    if 0 < freq_actual < 1.5 and uso_cpu >= 50.0:
         score -= 5
 
-    # Penalizaciones expertas (S.M.A.R.T., eventos críticos 14d, PnP, arranque, batería)
+    # Penalizaciones expertas (solo fallas reales de hardware, eventos críticos o persistencia sospechosa;
+    # las observaciones menores/sugerencias como apps de inicio firmadas, Single-Channel, XMP o reinicio pendiente NO restan salud)
     smart = hw.get("smart_info") if isinstance(hw.get("smart_info"), dict) else {}
     if smart.get("smart_critico"):
         score -= 20
@@ -1773,8 +1775,6 @@ def calcular_health_score(hw: dict[str, Any]) -> int:
     arr = hw.get("arranque_resumen") if isinstance(hw.get("arranque_resumen"), dict) else {}
     if int(arr.get("sospechosas") or 0) > 0:
         score -= 8
-    elif int(arr.get("habilitadas") or 0) > 10:
-        score -= 5
 
     bat = hw.get("bateria_energia") if isinstance(hw.get("bateria_energia"), dict) else {}
     if bat.get("bateria_degradada"):

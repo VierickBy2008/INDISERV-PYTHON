@@ -361,12 +361,25 @@ class DashboardMixin:
             color=P["primario"]
         ).grid(row=0, column=2, padx=4, sticky="nsew")
 
-        n_ev = len(evidencias)
+        n_alertas = sum(1 for e in evidencias if e.get("nivel") in ("err", "warn"))
+        n_tips = sum(1 for e in evidencias if e.get("nivel") == "info")
+        if n_alertas > 0:
+            kpi_alerta_val = f"{n_alertas} alerta(s)"
+            kpi_alerta_sub = f"+ {n_tips} sugerencia(s)" if n_tips else "Revise recomendaciones abajo"
+            kpi_alerta_col = P["rojo"] if any(e.get("nivel") == "err" for e in evidencias) else P["ambar"]
+        elif n_tips > 0:
+            kpi_alerta_val = f"{n_tips} sugerencia(s)"
+            kpi_alerta_sub = "Sin fallas críticas (solo tips)"
+            kpi_alerta_col = P["cian"]
+        else:
+            kpi_alerta_val = "0 anomalías"
+            kpi_alerta_sub = "Telemetría en rango nominal"
+            kpi_alerta_col = P["primario"]
         TarjetaMetrica(
-            kpis, "ALERTAS ACTIVAS",
-            "0 anomalías" if n_ev == 0 else f"{n_ev} detectada(s)",
-            "Telemetría en rango nominal" if n_ev == 0 else "Revise recomendaciones abajo",
-            color=P["primario"] if n_ev == 0 else P["ambar"]
+            kpis, "OBSERVACIONES",
+            kpi_alerta_val,
+            kpi_alerta_sub,
+            color=kpi_alerta_col
         ).grid(row=0, column=3, padx=4, sticky="nsew")
 
         cuerpo = ctk.CTkFrame(tab, fg_color="transparent")
@@ -462,10 +475,14 @@ class DashboardMixin:
                 font=F_SMALL, text_color=P["texto_sec"], wraplength=320, justify="left"
             ).pack(anchor="w", padx=12, pady=2)
         else:
-            for e in evidencias[:3]:
+            prio_lvl = {"err": 0, "warn": 1, "info": 2}
+            ev_ordenadas = sorted(evidencias, key=lambda x: prio_lvl.get(x.get("nivel", "info"), 2))
+            for e in ev_ordenadas[:3]:
+                niv_e = str(e.get("nivel") or "info")
+                etq_e = "CRÍTICO" if niv_e == "err" else ("AVISO" if niv_e == "warn" else "TIP")
                 fila_e = ctk.CTkFrame(c_ev, fg_color=P["surface"], corner_radius=8)
                 fila_e.pack(fill="x", padx=12, pady=3)
-                Badge(fila_e, "ALERTA", tipo=e["nivel"]).pack(side="left", padx=8, pady=6)
+                Badge(fila_e, etq_e, tipo=niv_e).pack(side="left", padx=8, pady=6)
                 ctk.CTkLabel(
                     fila_e, text=e["texto"], font=F_SMALL, text_color=P["texto"],
                     wraplength=220, justify="left"
