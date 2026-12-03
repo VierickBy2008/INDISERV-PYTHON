@@ -2255,7 +2255,7 @@ class ModalesMixin:
                                         "• Sí: cualquiera con este archivo podrá ver el ticket 3D durante 72 h sin iniciar sesión.\n"
                                         "• No (Recomendado): guarda solo el enlace privado (?ticket=...) sin secretos en disco.",
                                         default="no",
-                                        parent=win,
+                                        parent=self,
                                     )
                                 )
                                 if incluir_st:
