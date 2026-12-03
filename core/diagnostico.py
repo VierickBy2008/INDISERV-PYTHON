@@ -520,6 +520,113 @@ class EvaluadorTelemetria:
                 "nivel": "warn",
                 "texto": f"Licencia Windows KMS no oficial detectada{dias_txt}{srv_txt} (observación de software, no afecta salud de hardware).",
             })
+
+        # A. S.M.A.R.T. y Desgaste Real SSD/NVMe
+        smart = hw.get("smart_info") if isinstance(hw.get("smart_info"), dict) else {}
+        if smart.get("smart_critico"):
+            ev.append({
+                "codigos": [502, 501],
+                "nivel": "err",
+                "texto": f"S.M.A.R.T. crítico en disco: {smart.get('smart_estado', 'Riesgo de fallo')}. Respalde sus archivos de inmediato.",
+            })
+        elif smart.get("smart_alerta"):
+            ev.append({
+                "codigos": [502, 501],
+                "nivel": "warn",
+                "texto": f"Alerta S.M.A.R.T. en unidad física: {smart.get('smart_estado', 'Revisar salud de disco')}.",
+            })
+
+        # B. Forense de Eventos Críticos Windows (14 días)
+        evs = hw.get("eventos_criticos") if isinstance(hw.get("eventos_criticos"), dict) else {}
+        n_bsod = int(evs.get("bsod_1001") or 0)
+        n_whea = int(evs.get("whea_hw") or 0)
+        n_kp41 = int(evs.get("kernel_power_41") or 0)
+        n_dio = int(evs.get("disk_io") or 0)
+        if n_bsod > 0 or n_whea > 0:
+            ev.append({
+                "codigos": [702, 403],
+                "nivel": "err",
+                "texto": f"Historial Windows (14 d): {n_bsod} pantalla(s) azul(es) BSOD y {n_whea} error(es) hardware WHEA.",
+            })
+        if n_kp41 > 0:
+            ev.append({
+                "codigos": [105, 302],
+                "nivel": "warn" if n_kp41 == 1 else "err",
+                "texto": f"Se registraron {n_kp41} apagado(s) brusco(s) Kernel-Power 41 en los últimos 14 días.",
+            })
+        if n_dio > 0:
+            ev.append({
+                "codigos": [502],
+                "nivel": "warn",
+                "texto": f"Windows registró {n_dio} error(es) de lectura/escritura en disco o NTFS (últimos 14 días).",
+            })
+
+        # C. Batería (Laptops) y Plan de Energía
+        bat = hw.get("bateria_energia") if isinstance(hw.get("bateria_energia"), dict) else {}
+        if bat.get("bateria_degradada") and bat.get("salud_bateria_pct") is not None:
+            cyc_txt = f" ({bat['ciclos']} ciclos)" if bat.get("ciclos") else ""
+            ev.append({
+                "codigos": [105],
+                "nivel": "warn",
+                "texto": f"Batería degradada al {bat['salud_bateria_pct']}% de su capacidad de fábrica{cyc_txt}: posible causa de apagones o throttling.",
+            })
+        if bat.get("plan_ahorro"):
+            ev.append({
+                "codigos": [601],
+                "nivel": "info",
+                "texto": f"Plan de energía restrictivo activo ({bat.get('plan_energia', 'Economizador')}): puede limitar la frecuencia máxima del CPU.",
+            })
+
+        # D. Dispositivos PnP con error y Reinicio Pendiente
+        pnp = hw.get("pnp_reinicio") if isinstance(hw.get("pnp_reinicio"), dict) else {}
+        err_pnp_crit = [d for d in (pnp.get("errores_pnp") or []) if isinstance(d, dict) and d.get("critico")]
+        if err_pnp_crit:
+            d0 = err_pnp_crit[0]
+            ev.append({
+                "codigos": [403, 202],
+                "nivel": "err",
+                "texto": f"Error en Administrador de Dispositivos: {d0.get('nombre', 'Dispositivo')} ({d0.get('detalle', 'Error PnP')}).",
+            })
+        if pnp.get("reinicio_pendiente"):
+            ev.append({
+                "codigos": [403],
+                "nivel": "info",
+                "texto": "Windows tiene un reinicio pendiente por actualización o cambio de archivos de sistema.",
+            })
+
+        # 1. Aplicaciones de Arranque (Saturación y Persistencia MITRE T1547.001)
+        arr = hw.get("arranque_resumen") if isinstance(hw.get("arranque_resumen"), dict) else {}
+        if int(arr.get("sospechosas") or 0) > 0:
+            ev.append({
+                "codigos": [601, 603],
+                "nivel": "err",
+                "texto": f"Alerta de seguridad en Arranque: {arr['sospechosas']} entrada(s) sospechosa(s) sin firma o en rutas riesgosas (MITRE T1547.001).",
+            })
+        elif int(arr.get("habilitadas") or 0) > 8:
+            ev.append({
+                "codigos": [603],
+                "nivel": "warn",
+                "texto": f"Saturación de inicio: {arr['habilitadas']} aplicaciones habilitadas al encender Windows.",
+            })
+
+        # 2. Puntos de Restauración (Recomendación Preventiva)
+        rst = hw.get("puntos_restauracion") if isinstance(hw.get("puntos_restauracion"), dict) else {}
+        if rst.get("ok") and rst.get("alerta_sin_reciente"):
+            ev.append({
+                "codigos": [403],
+                "nivel": "info",
+                "texto": f"Respaldo preventivo: {rst.get('recomendacion', 'Sin punto de restauración reciente (>14 días).')}",
+            })
+
+        # F. Señal Wi-Fi débil
+        wnet = hw.get("wifi_dns") if isinstance(hw.get("wifi_dns"), dict) else {}
+        wifi_sig = (wnet.get("wifi") or {}).get("senal_pct")
+        if isinstance(wifi_sig, int) and wifi_sig < 45:
+            ev.append({
+                "codigos": [802],
+                "nivel": "warn",
+                "texto": f"Señal Wi-Fi débil ({wifi_sig}% en {(wnet.get('wifi') or {}).get('ssid') or 'red activa'}): causa directa de ping alto y microcortes.",
+            })
         return ev
 
     @staticmethod
@@ -1361,6 +1468,50 @@ def generar_recomendaciones_upgrade(hw: dict | None) -> list[dict]:
             "componente": "Refrigeración / CPU",
             "titulo": f"Mantenimiento térmico preventivo ({temp_cpu:.0f}°C)",
             "detalle": "Renueve pasta térmica, limpie ventiladores y verifique flujo de aire antes de invertir en otro componente.",
+        })
+
+    # Recomendaciones expertas adicionales (S.M.A.R.T., Puntos de Restauración, Arranque, Batería)
+    smart = hw.get("smart_info") if isinstance(hw.get("smart_info"), dict) else {}
+    if smart.get("smart_critico") or smart.get("smart_alerta"):
+        recs.append({
+            "prioridad": "alta" if smart.get("smart_critico") else "media",
+            "componente": "Salud Disco S.M.A.R.T.",
+            "titulo": str(smart.get("smart_estado") or "Alerta S.M.A.R.T. detectada"),
+            "detalle": "Haga copia de seguridad de sus archivos importantes y evalúe reemplazar la unidad antes de una falla total.",
+        })
+
+    rst = hw.get("puntos_restauracion") if isinstance(hw.get("puntos_restauracion"), dict) else {}
+    if rst.get("ok") and rst.get("alerta_sin_reciente"):
+        recs.append({
+            "prioridad": "media",
+            "componente": "Punto de Restauración",
+            "titulo": "Crear Punto de Restauración preventivo en Windows",
+            "detalle": str(rst.get("recomendacion") or "No hay un respaldo reciente del sistema. Créelo en la pestaña 'Inicio & Respaldo'."),
+        })
+
+    arr = hw.get("arranque_resumen") if isinstance(hw.get("arranque_resumen"), dict) else {}
+    if int(arr.get("sospechosas") or 0) > 0:
+        recs.append({
+            "prioridad": "alta",
+            "componente": "Seguridad de Arranque",
+            "titulo": f"{arr['sospechosas']} entrada(s) sospechosa(s) al encender Windows",
+            "detalle": "Revise la pestaña 'Inicio & Respaldo' para auditar o desactivar programas sin firma o en rutas temporales.",
+        })
+    elif int(arr.get("habilitadas") or 0) > 8:
+        recs.append({
+            "prioridad": "media",
+            "componente": "Arranque del Sistema",
+            "titulo": f"Optimizar inicio ({arr['habilitadas']} apps habilitadas)",
+            "detalle": "Desactivar programas innecesarios desde 'Inicio & Respaldo' acelera el encendido y libera RAM al instante.",
+        })
+
+    bat = hw.get("bateria_energia") if isinstance(hw.get("bateria_energia"), dict) else {}
+    if bat.get("bateria_degradada") and bat.get("salud_bateria_pct") is not None:
+        recs.append({
+            "prioridad": "media",
+            "componente": "Batería Laptop",
+            "titulo": f"Batería degradada ({bat['salud_bateria_pct']}% de vida útil)",
+            "detalle": "La capacidad real cayó por debajo del 60%. Considere recalibración o reemplazo para evitar apagados repentinos.",
         })
 
     if not recs:

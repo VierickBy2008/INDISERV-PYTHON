@@ -41,6 +41,7 @@ HIDDEN_IMPORTS = [
     "core.hardware_map",
     "core.legal",
     "core.mantenimiento",
+    "core.sistema_experto",
     "core.ui_theme",
     "ui",
     "ui.app_core",
@@ -112,6 +113,11 @@ HIDDEN_IMPORTS = [
     "subprocess",
     "warnings",
     "traceback",
+    "winreg",
+    "shlex",
+    "socket",
+    "struct",
+    "xml.etree.ElementTree",
 ]
 
 

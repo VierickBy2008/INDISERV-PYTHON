@@ -38,7 +38,7 @@ from core.ui_theme import (
 class DiagnosticoMixin:
     """Mixin con la Matriz Multisíntoma y el Buscador Asistido IA."""
 
-    def pantalla_multisintoma(self):
+    def pantalla_multisintoma(self, sintomas_preseleccionados: list[int] | None = None):
         """Selector de síntomas múltiples con filtro y ranking interactivo."""
         self.limpiar_panel()
 
@@ -101,13 +101,31 @@ class DiagnosticoMixin:
 
         fila_btn_izq = ctk.CTkFrame(col_izq, fg_color="transparent")
         fila_btn_izq.pack(fill="x", padx=12, pady=(0, 10))
+
+        def _autodetectar_sintomas():
+            from core.sistema_experto import ejecutar_autodiagnostico_express
+            res_exp = ejecutar_autodiagnostico_express(getattr(self, "hardware_detectado", None))
+            detectados = set(res_exp.get("sintomas_detectados") or [])
+            for idx_v, v in enumerate(self._check_vars):
+                v.set(idx_v in detectados)
+            self._actualizar_conteo_sintomas()
+            if detectados:
+                self._calcular_multisintoma()
+                toast(self, f"⚡ {len(detectados)} síntoma(s) marcados automáticamente por telemetría.", tipo="ok")
+            else:
+                toast(self, "✔ Sin síntomas anómalos detectados automáticamente en los sensores.", tipo="info")
+
         boton(
             fila_btn_izq, "Calcular Probabilidades",
-            self._calcular_multisintoma, variante="primario", width=210, height=36
-        ).pack(side="left", padx=(0, 6))
+            self._calcular_multisintoma, variante="primario", width=165, height=36, font=F_SMALL
+        ).pack(side="left", padx=(0, 5))
+        boton(
+            fila_btn_izq, "⚡ Auto-detectar",
+            _autodetectar_sintomas, variante="azul", width=128, height=36, font=F_SMALL
+        ).pack(side="left", padx=(0, 5))
         boton(
             fila_btn_izq, "Limpiar",
-            self._limpiar_checks, variante="neutro", width=110, height=36
+            self._limpiar_checks, variante="neutro", width=78, height=36, font=F_SMALL
         ).pack(side="left")
 
         col_der = tarjeta(cuerpo)
@@ -126,8 +144,16 @@ class DiagnosticoMixin:
         self._res_multisintoma.pack(fill="x", padx=12, pady=(0, 10))
         self._insertar_y_bloquear(
             self._res_multisintoma,
-            "Seleccione uno o más síntomas a la izquierda y presione 'Calcular Probabilidades'."
+            "Seleccione uno o más síntomas a la izquierda (o pulse '⚡ Auto-detectar') y calcule probabilidades."
         )
+
+        if sintomas_preseleccionados:
+            pre_set = {int(i) for i in sintomas_preseleccionados if 0 <= int(i) < len(self._check_vars)}
+            for idx_v, v in enumerate(self._check_vars):
+                v.set(idx_v in pre_set)
+            self._actualizar_conteo_sintomas()
+            if pre_set:
+                self._calcular_multisintoma()
 
     def _actualizar_conteo_sintomas(self):
         n = sum(1 for v in getattr(self, "_check_vars", []) if v.get())

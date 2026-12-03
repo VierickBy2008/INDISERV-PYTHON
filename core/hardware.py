@@ -1641,10 +1641,15 @@ class LectorHardware:
         """
         global _WMI_SCAN_CACHE
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
             fut_wmi = pool.submit(_wmi_batch_prefetch)
             fut_lic = pool.submit(_escanear_licencia_windows)
             fut_red = pool.submit(_escanear_red_y_so)
+            from core.sistema_experto import (
+                escanear_telemetria_experta_rapida,
+                registrar_y_comparar_linea_base,
+            )
+            fut_exp = pool.submit(escanear_telemetria_experta_rapida)
 
             wmi_cache = fut_wmi.result()
 
@@ -1664,6 +1669,10 @@ class LectorHardware:
 
             red = fut_red.result()
             licencia_win = fut_lic.result()
+            try:
+                experto = fut_exp.result()
+            except Exception:
+                experto = {}
 
         datos: dict[str, Any] = {}
         datos.update(mb)
@@ -1675,6 +1684,8 @@ class LectorHardware:
         datos.update(storage)
         datos.update(red)
         datos["licencia_windows"] = licencia_win
+        if isinstance(experto, dict):
+            datos.update(experto)
 
         if (
             datos.get("tipo_equipo") != "laptop"
@@ -1682,6 +1693,12 @@ class LectorHardware:
             and _tiene_firma_portatil(datos)
         ):
             datos["tipo_equipo"] = "laptop"
+
+        try:
+            score_ini = calcular_health_score(datos)
+            datos["linea_base_diff"] = registrar_y_comparar_linea_base(datos, score_ini)
+        except Exception:
+            datos["linea_base_diff"] = {"ok": False, "cambios": [], "resumen": ""}
 
         return datos
 
@@ -1734,6 +1751,33 @@ def calcular_health_score(hw: dict[str, Any]) -> int:
 
     freq_actual = hw.get("frecuencia_actual_ghz", 0.0) or 0.0
     if 0 < freq_actual < 1.5:
+        score -= 5
+
+    # Penalizaciones expertas (S.M.A.R.T., eventos críticos 14d, PnP, arranque, batería)
+    smart = hw.get("smart_info") if isinstance(hw.get("smart_info"), dict) else {}
+    if smart.get("smart_critico"):
+        score -= 20
+    elif smart.get("smart_alerta"):
+        score -= 10
+
+    evs = hw.get("eventos_criticos") if isinstance(hw.get("eventos_criticos"), dict) else {}
+    if int(evs.get("bsod_1001") or 0) > 0 or int(evs.get("whea_hw") or 0) > 0:
+        score -= 10
+    elif int(evs.get("kernel_power_41") or 0) >= 2:
+        score -= 6
+
+    pnp = hw.get("pnp_reinicio") if isinstance(hw.get("pnp_reinicio"), dict) else {}
+    if int(pnp.get("errores_criticos") or 0) > 0:
+        score -= 8
+
+    arr = hw.get("arranque_resumen") if isinstance(hw.get("arranque_resumen"), dict) else {}
+    if int(arr.get("sospechosas") or 0) > 0:
+        score -= 8
+    elif int(arr.get("habilitadas") or 0) > 10:
+        score -= 5
+
+    bat = hw.get("bateria_energia") if isinstance(hw.get("bateria_energia"), dict) else {}
+    if bat.get("bateria_degradada"):
         score -= 5
 
     return max(0, min(100, score))

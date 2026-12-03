@@ -497,9 +497,44 @@ class StressYArbolMixin:
                 f"Ticket Preparado: {ticket}   |   Código Interno: #{df['codigo']} "
                 f"(pulse '💾 Guardar Ticket y Reporte' para subirlo a la nube)"
             )
-            res_box = ctk.CTkTextbox(cuerpo, width=850, height=235, **estilo_textbox())
+            res_box = ctk.CTkTextbox(cuerpo, width=850, height=220, **estilo_textbox())
             res_box.pack(padx=16, pady=6, fill="both", expand=True)
             self._insertar_y_bloquear(res_box, resultado_txt)
+
+            # Barandilla contextual: Punto de Restauración o Gestor de Arranque según dictamen
+            cod_df = int(df.get("codigo") or 0)
+            if cod_df in (202, 402, 403, 603):
+                guard_bar = ctk.CTkFrame(cuerpo, fg_color=P["surface"], corner_radius=8, border_width=1, border_color=P["borde"])
+                guard_bar.pack(fill="x", padx=16, pady=(0, 4))
+                if cod_df == 603:
+                    ctk.CTkLabel(
+                        guard_bar,
+                        text="💡 Recomendación directa: desactiva programas innecesarios desde el Gestor de Arranque integrado.",
+                        font=F_CAPTION, text_color=P["cian"], anchor="w"
+                    ).pack(side="left", padx=10, pady=6)
+                    boton(
+                        guard_bar, "🚀 Abrir Gestor de Arranque",
+                        lambda: self._ir_a_tab_dashboard("Inicio & Respaldo"),
+                        variante="primario", width=195, height=28, font=F_CAPTION
+                    ).pack(side="right", padx=8, pady=5)
+                else:
+                    def _rp_dictamen(_c=cod_df):
+                        from core.sistema_experto import crear_punto_restauracion
+                        r_rp = crear_punto_restauracion(f"IndiServ_Pre_Dictamen_{_c}")
+                        if r_rp.get("ok"):
+                            toast(self, "Consola UAC abierta para crear Punto de Restauración preventivo.", tipo="ok")
+                        else:
+                            toast(self, r_rp.get("error", "No se pudo crear el punto."), tipo="err")
+
+                    ctk.CTkLabel(
+                        guard_bar,
+                        text="🛡️ Recomendación preventiva: crea un Punto de Restauración antes de reinstalar drivers o tocar Windows.",
+                        font=F_CAPTION, text_color=P["ambar"], anchor="w"
+                    ).pack(side="left", padx=10, pady=6)
+                    boton(
+                        guard_bar, "🛡️ Crear Punto de Restauración",
+                        _rp_dictamen, variante="ambar", width=215, height=28, font=F_CAPTION
+                    ).pack(side="right", padx=8, pady=5)
 
             btn_frame = ctk.CTkFrame(cuerpo, fg_color="transparent")
             btn_frame.pack(pady=(6, 14))
