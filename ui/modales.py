@@ -2247,8 +2247,9 @@ class ModalesMixin:
                             url_export = f"https://indiserv-web3d.vercel.app/?ticket={_tid}"
                             incluir_st = False
                             if _st:
+                                from tkinter import messagebox as _msgbox
                                 incluir_st = bool(
-                                    messagebox.askyesno(
+                                    _msgbox.askyesno(
                                         "Privacidad del Enlace en Reporte Local",
                                         "¿Desea incluir el enlace/QR temporal público de 72 h (#st=) dentro del archivo HTML local?\n\n"
                                         "• Sí: cualquiera con este archivo podrá ver el ticket 3D durante 72 h sin iniciar sesión.\n"
