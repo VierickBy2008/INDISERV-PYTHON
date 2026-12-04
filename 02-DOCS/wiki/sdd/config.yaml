@@ -1,0 +1,66 @@
+version: 1
+project:
+  root: .
+  stacks:
+    - python
+    - customtkinter
+    - cython
+    - pyinstaller
+  package_managers:
+    - pip
+  monorepo: false
+  signals:
+    - requirements.txt
+    - build_executable.py
+    - main.py
+sdd:
+  artifact_store: 02-DOCS/wiki/sdd
+  execution_mode: automatic
+  autopilot: true
+  registry_path: .rsc/skill-registry.json
+  review_budget:
+    line_budget: 400
+    file_budget: 12
+  delivery_strategy:
+    default: ask-on-risk
+testing:
+  strict_tdd: true
+  runners:
+    - unittest
+  commands:
+    apply:
+      - .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+    verify:
+      - .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+      - .\.venv\Scripts\python.exe -m py_compile main.py core/ui_theme.py core/ui_icons.py core/os_chrome.py ui/workbench_shell.py ui/app_core.py ui/dashboard_tabs.py ui/diagnostico_views.py ui/stress_y_arbol.py ui/modales.py
+phase_rules:
+  proposal: optional-on-ambiguity
+  specify: requires intent or proposal
+  plan: requires spec
+  tasks: requires plan and spec
+  analyze: requires spec plan tasks
+  implement: requires analyze pass, strict_tdd when testing.strict_tdd is true
+  verify: requires spec tasks evidence
+  archive: requires verify record and review/ship outcome
+models:
+  enabled: false
+  provider: gemini
+  tiers:
+    heavy: gemini-pro
+    balanced: gemini-flash
+    light: gemini-flash-lite
+  phases:
+    constitution: heavy
+    specify: balanced
+    clarify: balanced
+    plan: heavy
+    tasks: balanced
+    analyze: heavy
+    implement: balanced
+    verify: balanced
+    review: heavy
+    ship: light
+    debug: heavy
+    worktrees: light
+    sdd-init: light
+  overrides: {}

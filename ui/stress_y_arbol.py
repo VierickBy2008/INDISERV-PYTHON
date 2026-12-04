@@ -16,6 +16,7 @@ from core.diagnostico import (
     obtener_dictamen,
 )
 from core.hardware_map import MotherboardMapView
+from core.ui_icons import icono_ui
 from core.ui_theme import (
     P,
     F_H2, F_H3, F_SMALL, F_CAPTION,
@@ -25,6 +26,7 @@ from core.ui_theme import (
     PuntoPulso,
     Sparkline,
     boton,
+    font,
     tarjeta,
     overline,
     estilo_segmentado,
@@ -37,16 +39,27 @@ from core.ui_theme import (
 class StressYArbolMixin:
     """Mixin con Micro-Stress Test, Árbol de Diagnóstico y Mapa 2D Interactivo."""
 
-    def pantalla_stress_test(self):
-        """Benchmark CPU multihilo con progreso animado, sparkline y cancelación segura."""
-        self.limpiar_panel()
-
-        frame = ctk.CTkFrame(
-            self, width=948, height=668, corner_radius=0,
-            fg_color=P["bg"], border_width=1, border_color=P["borde"]
-        )
-        animar_entrada_panel(frame)
-        frame.pack_propagate(False)
+    def pantalla_stress_test(self, _usar_skeleton: bool = True):
+        """Benchmark CPU multihilo con caché instantánea y skeleton shimmer."""
+        if self._mostrar_vista_cacheada_en_workbench("stress", "Micro-Stress Test CPU"):
+            return
+        if _usar_skeleton and self._workbench_activo():
+            self._ejecutar_con_skeleton(
+                "stress",
+                lambda: self.pantalla_stress_test(_usar_skeleton=False),
+                titulo="Micro-Stress Test CPU",
+                subtitulo="Inicializando sensores de frecuencia, carga y kernel C…",
+            )
+            return
+        stage_host = self._montar_vista_en_workbench("stress", "Micro-Stress Test CPU", cacheable=True)
+        if stage_host is not None:
+            frame = ctk.CTkFrame(stage_host, corner_radius=0, fg_color="transparent", border_width=0)
+            frame.pack(fill="both", expand=True)
+        else:
+            self._vista_activa_id = "stress"
+            self.limpiar_panel()
+            frame = ctk.CTkFrame(self, corner_radius=0, fg_color=P["bg"], border_width=0)
+            frame.place(relx=0.5, rely=0.5, relwidth=1.0, relheight=1.0, anchor="center")
 
         n_logicos = psutil.cpu_count(logical=True) or 2
         n_workers = max(1, min(n_logicos, MicroStressTest.MAX_WORKERS))
@@ -59,7 +72,8 @@ class StressYArbolMixin:
             "con kernel C sin GIL). Verificación de potencia real y estabilidad térmica.",
             badge_texto=f"Umbral ≥ {MicroStressTest.THROTTLE_UMBRAL_PCT}%",
             badge_tipo="violeta",
-            cmd_volver=self.pantalla_dashboard,
+            cmd_volver=lambda: self._ir_a_tab_dashboard("General"),
+            texto_volver="Resumen",
         )
 
         kpis = ctk.CTkFrame(frame, fg_color="transparent")
@@ -173,27 +187,27 @@ class StressYArbolMixin:
         btn_row.pack(pady=(2, 10))
 
         self._btn_stress = boton(
-            btn_row, "▶  Iniciar Test",
-            self._iniciar_stress, variante="violeta", width=165, height=38
+            btn_row, "Iniciar Test",
+            self._iniciar_stress, variante="violeta", icono="play", icono_size=14, width=165, height=38
         )
         self._btn_stress.pack(side="left", padx=5)
 
         self._btn_cancelar_stress = boton(
-            btn_row, "⏹  Cancelar",
-            self._cancelar_stress, variante="peligro", width=125, height=38, state="disabled"
+            btn_row, "Cancelar",
+            self._cancelar_stress, variante="peligro", icono="stop", icono_size=14, icono_color="#fca5a5", width=128, height=38, state="disabled"
         )
         self._btn_cancelar_stress.pack(side="left", padx=5)
 
         self._btn_guardar_stress = boton(
-            btn_row, "💾 Guardar en Nube",
-            self._guardar_resultado_stress_nube, variante="primario", width=175, height=38, state="disabled"
+            btn_row, "Guardar en Nube",
+            self._guardar_resultado_stress_nube, variante="primario", icono="save", icono_size=14, width=175, height=38, state="disabled"
         )
         self._btn_guardar_stress.pack(side="left", padx=5)
 
         self._btn_accion_termica = boton(
-            btn_row, "🩺 Diagnosticar Enfriamiento",
+            btn_row, "Diagnosticar Enfriamiento",
             lambda: self.ejecutar_diagnostico_directo(302),
-            variante="neutro", width=215, height=38
+            variante="neutro", icono="maintenance", icono_size=14, width=215, height=38
         )
         self._btn_accion_termica.pack(side="left", padx=5)
 
@@ -212,9 +226,9 @@ class StressYArbolMixin:
             return
         dur = self._obtener_duracion_stress()
 
-        self._btn_stress.configure(state="disabled", text="⏳ Ejecutando…")
+        self._btn_stress.configure(state="disabled", text="Ejecutando…")
         if hasattr(self, "_btn_guardar_stress") and self._btn_guardar_stress.winfo_exists():
-            self._btn_guardar_stress.configure(state="disabled", text="💾 Guardar en Nube")
+            self._btn_guardar_stress.configure(state="disabled", text="Guardar en Nube")
         if hasattr(self, "_btn_cancelar_stress"):
             self._btn_cancelar_stress.configure(state="normal")
         if hasattr(self, "_pulso_stress"):
@@ -385,15 +399,24 @@ class StressYArbolMixin:
         self.ticket_sincronizado = False
         self.pantalla_diagnostico()
 
-    def pantalla_diagnostico(self):
-        self.limpiar_panel()
-
-        frame = ctk.CTkFrame(
-            self, width=920, height=640, corner_radius=0,
-            fg_color=P["bg"], border_width=1, border_color=P["borde"]
-        )
-        animar_entrada_panel(frame)
-        frame.pack_propagate(False)
+    def pantalla_diagnostico(self, _usar_skeleton: bool = True):
+        if _usar_skeleton and self._workbench_activo() and getattr(self, "_tab_activa_id", "") != "arbol":
+            self._ejecutar_con_skeleton(
+                "arbol",
+                lambda: self.pantalla_diagnostico(_usar_skeleton=False),
+                titulo="Árbol de Diagnóstico",
+                subtitulo="Cargando motor inferencial de 8 ramas técnicas…",
+            )
+            return
+        stage_host = self._montar_vista_en_workbench("arbol", "Árbol de Diagnóstico")
+        if stage_host is not None:
+            frame = ctk.CTkFrame(stage_host, corner_radius=0, fg_color="transparent", border_width=0)
+            frame.pack(fill="both", expand=True)
+        else:
+            self._vista_activa_id = "arbol"
+            self.limpiar_panel()
+            frame = ctk.CTkFrame(self, corner_radius=0, fg_color=P["bg"], border_width=0)
+            frame.place(relx=0.5, rely=0.5, relwidth=1.0, relheight=1.0, anchor="center")
 
         etiquetas_fase = {
             0: ("Fase 1 / 3 · Selección de Rama", "info"),
@@ -408,8 +431,8 @@ class StressYArbolMixin:
             "Encadenamiento hacia adelante (Forward-Chaining) con generación de ticket y gemelo digital.",
             badge_texto=txt_b,
             badge_tipo=tipo_b,
-            cmd_volver=self.pantalla_dashboard,
-            texto_volver="← Dashboard",
+            cmd_volver=lambda: self._ir_a_tab_dashboard("General"),
+            texto_volver="Resumen",
         )
 
         if self.arbol_fase == 0:
@@ -469,21 +492,21 @@ class StressYArbolMixin:
 
             f_badges = ctk.CTkFrame(banner, fg_color="transparent")
             f_badges.pack(fill="x", padx=14, pady=(10, 4))
-            Badge(f_badges, "✔ DIAGNÓSTICO COMPLETADO", tipo="ok").pack(side="left")
+            Badge(f_badges, "DIAGNÓSTICO COMPLETADO", tipo="ok").pack(side="left")
             Badge(f_badges, f"Categoría: {df['categoria']}", tipo="err").pack(side="left", padx=8)
             Badge(f_badges, f"Subcategoría: {df['subcategoria']}", tipo="info").pack(side="left")
             Badge(
                 f_badges,
-                f"✔ Guardado: {ticket}" if self.ticket_sincronizado else f"Sin guardar en nube · #{df['codigo']}",
+                f"Guardado: {ticket}" if self.ticket_sincronizado else f"Sin guardar en nube · #{df['codigo']}",
                 tipo="ok" if self.ticket_sincronizado else "warn",
             ).pack(side="right")
 
             ctk.CTkLabel(
-                banner, text=df["descripcion"], font=F_H2,
+                banner, text=df["descripcion"], font=font("h2"),
                 text_color=P["texto"], anchor="w", justify="left", wraplength=830
             ).pack(fill="x", padx=14, pady=(2, 10))
 
-            overline(cuerpo, "Guía de Solución Técnica y Perfil de Hardware Verificado", color=P["cian"]).pack(
+            overline(cuerpo, "Guía de Solución Técnica y Perfil de Hardware Verificado", color=P["acento"]).pack(
                 anchor="w", padx=18, pady=(4, 2)
             )
 
@@ -495,7 +518,7 @@ class StressYArbolMixin:
                 f"GUÍA DE SOLUCIÓN PASO A PASO:\n{df['solucion']}\n\n"
                 f"{ficha_cpuz}\n\n"
                 f"Ticket Preparado: {ticket}   |   Código Interno: #{df['codigo']} "
-                f"(pulse '💾 Guardar Ticket y Reporte' para subirlo a la nube)"
+                f"(pulse 'Guardar Ticket y Reporte' para subirlo a la nube)"
             )
             res_box = ctk.CTkTextbox(cuerpo, width=850, height=220, **estilo_textbox())
             res_box.pack(padx=16, pady=6, fill="both", expand=True)
@@ -509,13 +532,13 @@ class StressYArbolMixin:
                 if cod_df == 603:
                     ctk.CTkLabel(
                         guard_bar,
-                        text="💡 Recomendación directa: desactiva programas innecesarios desde el Gestor de Arranque integrado.",
-                        font=F_CAPTION, text_color=P["cian"], anchor="w"
+                        text="Recomendación directa: desactiva programas innecesarios desde el Gestor de Arranque integrado.",
+                        font=font("caption"), text_color=P["acento"], anchor="w"
                     ).pack(side="left", padx=10, pady=6)
                     boton(
-                        guard_bar, "🚀 Abrir Gestor de Arranque",
+                        guard_bar, "Abrir Gestor de Arranque",
                         lambda: self._ir_a_tab_dashboard("Inicio & Respaldo"),
-                        variante="primario", width=195, height=28, font=F_CAPTION
+                        variante="primario", icono="startup", icono_size=13, width=195, height=28, font=font("caption")
                     ).pack(side="right", padx=8, pady=5)
                 else:
                     def _rp_dictamen(_c=cod_df):
@@ -528,36 +551,36 @@ class StressYArbolMixin:
 
                     ctk.CTkLabel(
                         guard_bar,
-                        text="🛡️ Recomendación preventiva: crea un Punto de Restauración antes de reinstalar drivers o tocar Windows.",
-                        font=F_CAPTION, text_color=P["ambar"], anchor="w"
+                        text="Recomendación preventiva: crea un Punto de Restauración antes de reinstalar drivers o tocar Windows.",
+                        font=font("caption"), text_color=P["ambar"], anchor="w"
                     ).pack(side="left", padx=10, pady=6)
                     boton(
-                        guard_bar, "🛡️ Crear Punto de Restauración",
-                        _rp_dictamen, variante="ambar", width=215, height=28, font=F_CAPTION
+                        guard_bar, "Crear Punto de Restauración",
+                        _rp_dictamen, variante="ambar", icono="shield", icono_size=13, width=215, height=28, font=font("caption")
                     ).pack(side="right", padx=8, pady=5)
 
             btn_frame = ctk.CTkFrame(cuerpo, fg_color="transparent")
             btn_frame.pack(pady=(6, 14))
 
             boton(
-                btn_frame, "🌐 Ver Gemelo Digital 3D",
-                self.abrir_visor_3d, variante="azul", width=220, height=40
+                btn_frame, "Ver Gemelo Digital 3D",
+                self.abrir_visor_3d, variante="azul", icono="twin3d", icono_size=14, width=210, height=40
             ).pack(side="left", padx=6)
 
             boton(
-                btn_frame, "🗺️ Ver Mapa de Hardware 2D",
+                btn_frame, "Ver Mapa de Hardware 2D",
                 lambda: self._abrir_mapa_desde_vista(df["categoria"], self.pantalla_diagnostico),
-                variante="ambar", width=230, height=40
+                variante="ambar", icono="map2d", icono_size=14, width=220, height=40
             ).pack(side="left", padx=6)
 
             boton(
-                btn_frame, "💾 Guardar Ticket y Reporte",
-                self.guardar_reporte_final, variante="primario", width=240, height=40
+                btn_frame, "Guardar Ticket y Reporte",
+                self.guardar_reporte_final, variante="primario", icono="save", icono_size=14, width=230, height=40
             ).pack(side="left", padx=6)
 
             boton(
                 btn_frame, "Nueva Consulta",
-                self.iniciar_diagnostico, variante="neutro", width=140, height=40
+                self.iniciar_diagnostico, variante="neutro", icono="refresh", icono_size=14, width=148, height=40
             ).pack(side="left", padx=6)
 
     def seleccionar_sintoma(self, rama_id):
@@ -700,10 +723,10 @@ class StressYArbolMixin:
 
         btn_box = ctk.CTkFrame(frame, fg_color="transparent")
         btn_box.pack(pady=14)
-        boton(btn_box, "✔  SÍ, SE CUMPLE", al_si, variante="primario", width=210, height=44).pack(
+        boton(btn_box, "SÍ, SE CUMPLE", al_si, variante="primario", icono="check", icono_size=15, width=210, height=44).pack(
             side="left", padx=12
         )
-        boton(btn_box, "✖  NO SE CUMPLE", al_no, variante="neutro", width=210, height=44).pack(
+        boton(btn_box, "NO SE CUMPLE", al_no, variante="neutro", icono="close", icono_size=15, width=210, height=44).pack(
             side="left", padx=12
         )
 
@@ -734,43 +757,51 @@ class StressYArbolMixin:
         self._vista_retorno_mapa = vista_retorno
         self.pantalla_hardware_map(categoria_afectada)
 
-    def pantalla_hardware_map(self, categoria_afectada: str):
-        """
-        Vista del Mapa de Componentes del Sistema.
-        Delega el renderizado completo a MotherboardMapView (dark-tech, alta fidelidad).
-        """
-        self.limpiar_panel()
+    def pantalla_hardware_map(self, categoria_afectada: str, _usar_skeleton: bool = True):
+        """Vista del Mapa 2D montada al costado del rail lateral con skeleton shimmer."""
+        if _usar_skeleton and self._workbench_activo():
+            self._ejecutar_con_skeleton(
+                "mapa2d",
+                lambda c=categoria_afectada: self.pantalla_hardware_map(c, _usar_skeleton=False),
+                titulo="Mapa 2D de Hardware",
+                subtitulo="Generando diagrama esquemático interactivo de placa base…",
+            )
+            return
+        stage_host = self._montar_vista_en_workbench("mapa2d", "Mapa 2D de Hardware")
+        if stage_host is not None:
+            frame = ctk.CTkFrame(stage_host, corner_radius=8, fg_color=P["card"], border_width=1, border_color=P["borde"])
+            frame.pack(fill="both", expand=True)
+        else:
+            self._vista_activa_id = "mapa2d"
+            self.limpiar_panel()
+            frame = ctk.CTkFrame(self, corner_radius=0, fg_color=P["bg"], border_width=0)
+            frame.place(relx=0.5, rely=0.5, relwidth=1.0, relheight=1.0, anchor="center")
 
-        frame = ctk.CTkFrame(
-            self,
-            width=940, height=668,
-            corner_radius=0,
-            fg_color="#0b0f19",
-            border_width=1,
-            border_color="#1e293b",
-        )
-        animar_entrada_panel(frame)
-        frame.grid_propagate(False)
-
-        header = ctk.CTkFrame(frame, fg_color="#0f172a", corner_radius=0)
+        header = ctk.CTkFrame(frame, fg_color=P["header"], corner_radius=0)
         header.pack(fill="x")
+        ctk.CTkFrame(frame, height=1, fg_color=P["borde"], corner_radius=0).pack(fill="x")
 
-        ctk.CTkLabel(
+        ic_map = icono_ui("map2d", color=P["acento"], size=16)
+        lbl_map = ctk.CTkLabel(
             header,
-            text="🖥  Mapa Esquemático 2D de Componentes del Sistema",
-            font=("Segoe UI Semibold", 15),
-            text_color="#06b6d4",
-        ).pack(side="left", padx=18, pady=10)
+            text="  Mapa Esquemático 2D de Componentes del Sistema",
+            image=ic_map,
+            compound="left",
+            font=font("h3"),
+            text_color=P["acento"],
+        )
+        lbl_map._ic_ref = ic_map
+        lbl_map.pack(side="left", padx=14, pady=10)
 
         if categoria_afectada:
-            Badge(header, f"⚠ {categoria_afectada}", tipo="err").pack(side="left", padx=6)
+            Badge(header, categoria_afectada, tipo="err").pack(side="left", padx=6)
 
         ctk.CTkLabel(
             header,
             text=f"Operador: {self.dni_usuario_activo or 'LOCAL'}",
-            font=("Consolas", 10),
-            text_color="#94a3b8",
-        ).pack(side="right", padx=18)
+            font=font("mono_small"),
+            text_color=P["texto_sec"],
+        ).pack(side="right", padx=14)
 
         cmd_volver = self._vista_retorno_mapa or (
             self.pantalla_diagnostico if self.dictamen_final else self.pantalla_dashboard

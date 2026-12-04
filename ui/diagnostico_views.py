@@ -23,6 +23,7 @@ from core.ui_theme import (
     Badge,
     BarraMetrica,
     boton,
+    font,
     tarjeta,
     entrada,
     overline,
@@ -38,16 +39,27 @@ from core.ui_theme import (
 class DiagnosticoMixin:
     """Mixin con la Matriz Multisíntoma y el Buscador Asistido IA."""
 
-    def pantalla_multisintoma(self, sintomas_preseleccionados: list[int] | None = None):
-        """Selector de síntomas múltiples con filtro y ranking interactivo."""
-        self.limpiar_panel()
-
-        frame = ctk.CTkFrame(
-            self, width=948, height=668, corner_radius=0,
-            fg_color=P["bg"], border_width=1, border_color=P["borde"]
-        )
-        animar_entrada_panel(frame)
-        frame.pack_propagate(False)
+    def pantalla_multisintoma(self, sintomas_preseleccionados: list[int] | None = None, _usar_skeleton: bool = True):
+        """Selector de síntomas múltiples con filtro, caché instantánea y skeleton shimmer."""
+        if sintomas_preseleccionados is None and self._mostrar_vista_cacheada_en_workbench("multisintoma", "Diagnóstico Multisíntoma"):
+            return
+        if _usar_skeleton and self._workbench_activo():
+            self._ejecutar_con_skeleton(
+                "multisintoma",
+                lambda sp=sintomas_preseleccionados: self.pantalla_multisintoma(sp, _usar_skeleton=False),
+                titulo="Diagnóstico Multisíntoma",
+                subtitulo="Cargando matriz bayesiana de 15 síntomas y 8 subsistemas…",
+            )
+            return
+        stage_host = self._montar_vista_en_workbench("multisintoma", "Diagnóstico Multisíntoma", cacheable=True)
+        if stage_host is not None:
+            frame = ctk.CTkFrame(stage_host, corner_radius=0, fg_color="transparent", border_width=0)
+            frame.pack(fill="both", expand=True)
+        else:
+            self._vista_activa_id = "multisintoma"
+            self.limpiar_panel()
+            frame = ctk.CTkFrame(self, corner_radius=0, fg_color=P["bg"], border_width=0)
+            frame.place(relx=0.5, rely=0.5, relwidth=1.0, relheight=1.0, anchor="center")
 
         self._crear_encabezado_vista(
             frame,
@@ -55,11 +67,12 @@ class DiagnosticoMixin:
             "Marque los síntomas observados. El motor bayesiano calcula la probabilidad de cada causa raíz.",
             badge_texto="15 Síntomas · 8 Subsistemas",
             badge_tipo="info",
-            cmd_volver=self.pantalla_dashboard,
+            cmd_volver=lambda: self._ir_a_tab_dashboard("General"),
+            texto_volver="Resumen",
         )
 
         cuerpo = ctk.CTkFrame(frame, fg_color="transparent")
-        cuerpo.pack(fill="both", expand=True, padx=14, pady=4)
+        cuerpo.pack(fill="both", expand=True, padx=2, pady=2)
         cuerpo.grid_columnconfigure(0, weight=5)
         cuerpo.grid_columnconfigure(1, weight=6)
         cuerpo.grid_rowconfigure(0, weight=1)
@@ -111,21 +124,21 @@ class DiagnosticoMixin:
             self._actualizar_conteo_sintomas()
             if detectados:
                 self._calcular_multisintoma()
-                toast(self, f"⚡ {len(detectados)} síntoma(s) marcados automáticamente por telemetría.", tipo="ok")
+                toast(self, f"{len(detectados)} síntoma(s) marcados automáticamente por telemetría.", tipo="ok")
             else:
-                toast(self, "✔ Sin síntomas anómalos detectados automáticamente en los sensores.", tipo="info")
+                toast(self, "Sin síntomas anómalos detectados automáticamente en los sensores.", tipo="info")
 
         boton(
             fila_btn_izq, "Calcular Probabilidades",
-            self._calcular_multisintoma, variante="primario", width=165, height=36, font=F_SMALL
+            self._calcular_multisintoma, variante="primario", icono="play", icono_size=13, width=170, height=36, font=font("small_bold")
         ).pack(side="left", padx=(0, 5))
         boton(
-            fila_btn_izq, "⚡ Auto-detectar",
-            _autodetectar_sintomas, variante="azul", width=128, height=36, font=F_SMALL
+            fila_btn_izq, "Auto-detectar",
+            _autodetectar_sintomas, variante="azul", icono="bolt", icono_size=13, width=132, height=36, font=font("small_bold")
         ).pack(side="left", padx=(0, 5))
         boton(
             fila_btn_izq, "Limpiar",
-            self._limpiar_checks, variante="neutro", width=78, height=36, font=F_SMALL
+            self._limpiar_checks, variante="neutro", width=78, height=36, font=font("small")
         ).pack(side="left")
 
         col_der = tarjeta(cuerpo)
@@ -144,7 +157,7 @@ class DiagnosticoMixin:
         self._res_multisintoma.pack(fill="x", padx=12, pady=(0, 10))
         self._insertar_y_bloquear(
             self._res_multisintoma,
-            "Seleccione uno o más síntomas a la izquierda (o pulse '⚡ Auto-detectar') y calcule probabilidades."
+            "Seleccione uno o más síntomas a la izquierda (o pulse 'Auto-detectar') y calcule probabilidades."
         )
 
         if sintomas_preseleccionados:
@@ -269,23 +282,27 @@ class DiagnosticoMixin:
         relleno = int((pct / 100) * ancho)
         return "[" + "█" * relleno + "░" * (ancho - relleno) + "]"
 
-    def pantalla_buscador(self):
-        """
-        Buscador en lenguaje natural con:
-          • Chips de consulta rápida y selector directo de las 26 hojas del catálogo.
-          • Tarjetas de coincidencias con barra de confianza y botones para
-            ejecutar diagnóstico directo o abrir la rama guiada del árbol.
-          • Panel activo de dictamen con acceso inmediato a Mapa 2D,
-            Gemelo Digital 3D, Árbol Guiado, Stress Test y Guardado de Reporte.
-        """
-        self.limpiar_panel()
-
-        frame = ctk.CTkFrame(
-            self, width=948, height=668, corner_radius=0,
-            fg_color=P["bg"], border_width=1, border_color=P["borde"]
-        )
-        animar_entrada_panel(frame)
-        frame.pack_propagate(False)
+    def pantalla_buscador(self, _usar_skeleton: bool = True):
+        """Buscador en lenguaje natural con caché instantánea y skeleton shimmer."""
+        if self._mostrar_vista_cacheada_en_workbench("buscador", "Buscador Asistido IA"):
+            return
+        if _usar_skeleton and self._workbench_activo():
+            self._ejecutar_con_skeleton(
+                "buscador",
+                lambda: self.pantalla_buscador(_usar_skeleton=False),
+                titulo="Buscador Asistido IA",
+                subtitulo="Preparando índice semántico de fallas y acciones directas…",
+            )
+            return
+        stage_host = self._montar_vista_en_workbench("buscador", "Buscador Asistido IA", cacheable=True)
+        if stage_host is not None:
+            frame = ctk.CTkFrame(stage_host, corner_radius=0, fg_color="transparent", border_width=0)
+            frame.pack(fill="both", expand=True)
+        else:
+            self._vista_activa_id = "buscador"
+            self.limpiar_panel()
+            frame = ctk.CTkFrame(self, corner_radius=0, fg_color=P["bg"], border_width=0)
+            frame.place(relx=0.5, rely=0.5, relwidth=1.0, relheight=1.0, anchor="center")
 
         self._crear_encabezado_vista(
             frame,
@@ -293,11 +310,12 @@ class DiagnosticoMixin:
             "Describa el síntoma o elija un caso del catálogo: puede ejecutar el diagnóstico y sus acciones sin pasos manuales.",
             badge_texto=f"{len(CATALOGO_DICTAMENES)} Casos Cubiertos",
             badge_tipo="ok",
-            cmd_volver=self.pantalla_dashboard,
+            cmd_volver=lambda: self._ir_a_tab_dashboard("General"),
+            texto_volver="Resumen",
         )
 
         barra_busq = tarjeta(frame)
-        barra_busq.pack(fill="x", padx=14, pady=(0, 6))
+        barra_busq.pack(fill="x", padx=2, pady=(0, 6))
 
         fila_in = ctk.CTkFrame(barra_busq, fg_color="transparent")
         fila_in.pack(fill="x", padx=12, pady=(10, 4))
@@ -311,13 +329,13 @@ class DiagnosticoMixin:
         self._entry_busqueda.bind("<Return>", lambda e: self._ejecutar_busqueda())
 
         boton(
-            fila_in, "🔎 Buscar Causas",
-            self._ejecutar_busqueda, variante="azul", width=150, height=38
+            fila_in, "Buscar Causas",
+            self._ejecutar_busqueda, variante="azul", icono="search", icono_size=14, width=148, height=38, font=font("small_bold")
         ).pack(side="left", padx=(0, 6))
 
         boton(
-            fila_in, "⚡ Diagnosticar Directo",
-            self._diagnosticar_directo_desde_entrada, variante="primario", width=180, height=38
+            fila_in, "Diagnosticar Directo",
+            self._diagnosticar_directo_desde_entrada, variante="primario", icono="bolt", icono_size=14, width=180, height=38, font=font("small_bold")
         ).pack(side="left")
 
         fila_chips = ctk.CTkFrame(barra_busq, fg_color="transparent")
@@ -493,16 +511,17 @@ class DiagnosticoMixin:
                 btn_bar.pack(fill="x", padx=10, pady=(0, 8))
 
                 boton(
-                    btn_bar, "⚡ Diagnosticar Ahora",
+                    btn_bar, "Diagnosticar Ahora",
                     lambda c=cod: self.ejecutar_diagnostico_directo(c, permanecer_en_buscador=True),
                     variante="primario" if i == 1 else "azul",
-                    width=155, height=28, font=F_CAPTION
+                    icono="bolt", icono_size=13,
+                    width=155, height=28, font=font("caption")
                 ).pack(side="left", padx=(0, 6))
 
                 boton(
-                    btn_bar, f"🌳 Abrir Árbol (Rama #{rama_id + 1})",
+                    btn_bar, f"Abrir Árbol (Rama #{rama_id + 1})",
                     lambda rid=rama_id: self.lanzar_rama_desde_buscador(rid),
-                    variante="neutro", width=165, height=28, font=F_CAPTION
+                    variante="neutro", icono="tree", icono_size=13, width=168, height=28, font=font("caption")
                 ).pack(side="left")
 
         for i, r in enumerate(resultados, 1):
@@ -609,21 +628,21 @@ class DiagnosticoMixin:
         fila_a1.pack(fill="x", padx=10, pady=(0, 4))
 
         boton(
-            fila_a1, "🗺️ Ver Mapa 2D",
+            fila_a1, "Ver Mapa 2D",
             lambda: self._abrir_mapa_desde_vista(df["categoria"], self.pantalla_buscador),
-            variante="ambar", width=142, height=34, font=F_SMALL
+            variante="ambar", icono="map2d", icono_size=14, width=142, height=34, font=font("small_bold")
         ).pack(side="left", padx=(0, 6))
 
         boton(
-            fila_a1, "🌐 Gemelo Digital 3D",
+            fila_a1, "Gemelo Digital 3D",
             self.abrir_visor_3d,
-            variante="azul", width=165, height=34, font=F_SMALL
+            variante="azul", icono="twin3d", icono_size=14, width=165, height=34, font=font("small_bold")
         ).pack(side="left", padx=(0, 6))
 
         boton(
-            fila_a1, "💾 Guardar Reporte",
+            fila_a1, "Guardar Reporte",
             lambda: self.guardar_reporte_final(permanecer=True),
-            variante="primario", width=155, height=34, font=F_SMALL
+            variante="primario", icono="save", icono_size=14, width=155, height=34, font=font("small_bold")
         ).pack(side="left")
 
         fila_a2 = ctk.CTkFrame(self._panel_dictamen_busq, fg_color="transparent")
@@ -631,14 +650,14 @@ class DiagnosticoMixin:
 
         rama_id = rama_de_codigo(df["codigo"])
         boton(
-            fila_a2, f"🌳 Recorrer Árbol Guiado (Rama #{rama_id + 1})",
+            fila_a2, f"Recorrer Árbol Guiado (Rama #{rama_id + 1})",
             lambda: self.lanzar_rama_desde_buscador(rama_id),
-            variante="neutro", width=235, height=30, font=F_CAPTION
+            variante="neutro", icono="tree", icono_size=13, width=235, height=30, font=font("caption")
         ).pack(side="left", padx=(0, 6))
 
         if "stress_test" in acciones_para(df["codigo"]):
             boton(
-                fila_a2, "⚡ Validar con Stress Test CPU",
+                fila_a2, "Validar con Stress Test CPU",
                 self.pantalla_stress_test,
-                variante="violeta", width=220, height=30, font=F_CAPTION
+                variante="violeta", icono="stress", icono_size=13, width=220, height=30, font=font("caption")
             ).pack(side="left")

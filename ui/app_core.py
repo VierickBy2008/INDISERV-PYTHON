@@ -41,9 +41,13 @@ from core.security import (
     load_session_token,
     clear_session_token,
 )
+from core.os_chrome import aplicar_chrome_nativo_ventana
+from core.ui_icons import icono_ui
 from core.ui_theme import (
     P,
+    THEME_SPEC,
     F_H1, F_H2, F_H3, F_BODY, F_SMALL, F_CAPTION, F_MONO,
+    AnimacionCargaFluida,
     Badge,
     PuntoPulso,
     boton,
@@ -52,6 +56,9 @@ from core.ui_theme import (
     icono_google,
     icono_github,
     estilizar_toplevel,
+    font,
+    obtener_perfil_so_activo,
+    sincronizar_fuentes_sistema,
     tarjeta,
     entrada,
     overline,
@@ -59,31 +66,41 @@ from core.ui_theme import (
     toast,
     animar_entrada_panel,
 )
-from ui import DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMixin
+from ui import (
+    WorkbenchShellMixin,
+    DashboardMixin,
+    DiagnosticoMixin,
+    StressYArbolMixin,
+    ModalesMixin,
+)
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("green")
 
 
-FONT_TITLE  = ("Segoe UI Semibold", 16)
-FONT_LABEL  = ("Segoe UI", 13)
-FONT_SMALL  = ("Segoe UI", 11)
-FONT_MONO   = ("Consolas", 11)
+FONT_TITLE  = font("h2")
+FONT_LABEL  = font("body")
+FONT_SMALL  = font("small")
+FONT_MONO   = font("mono")
 COLOR_OK    = P["primario"]
 COLOR_ERR   = P["rojo"]
 COLOR_DIM   = P["neutro"]
 COLOR_CYAN  = P["cian"]
 
 
-class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMixin, ctk.CTk):
+class AppIndiServ(WorkbenchShellMixin, DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMixin, ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("IndiServ Analytica — Sistema Experto de Diagnóstico de PC")
-        self.geometry("980x700")
-        self.minsize(960, 680)
+        sincronizar_fuentes_sistema(self)
+        self.title("IndiServ Analytica — Hardware Workbench & Sistema Experto")
+        self.geometry("1180x760")
+        self.minsize(980, 680)
         self.resizable(True, True)
         self.configure(fg_color=P["bg"])
+        aplicar_chrome_nativo_ventana(self, obtener_perfil_so_activo())
 
+        self._vista_activa_id: str = "login"
+        self._tab_activa_id: str = "General"
         self._es_pantalla_completa: bool = False
         self._btn_fullscreen = None
         self._bg_pil = None
@@ -114,6 +131,7 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
         if sys.platform == "darwin":
             self.bind("<Command-Control-f>", lambda _e: self.alternar_pantalla_completa())
             self.bind("<Command-Shift-F>", lambda _e: self.alternar_pantalla_completa())
+        self._registrar_atajos_workbench()
 
         self.dni_usuario_activo: str | None = None
         self.usuario_activo_info: dict = {}
@@ -166,24 +184,27 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
 
         self.limpiar_panel(mostrar_fondo=True)
         frame = ctk.CTkFrame(
-            self, width=420, height=175, corner_radius=0,
+            self, width=440, height=235, corner_radius=int(THEME_SPEC.get("radius_panel", 10)),
             fg_color=P["card"], border_width=1, border_color=P["borde_fuerte"]
         )
         animar_entrada_panel(frame)
         frame.pack_propagate(False)
+        anim_ses = AnimacionCargaFluida(frame, ancho=72, alto=72, bg_color=P["card"])
+        anim_ses.pack(pady=(22, 6))
+        anim_ses.iniciar()
         ctk.CTkLabel(
             frame, text="Verificando Sesión Segura (15 min)…",
-            font=F_H2, text_color=P["texto"]
-        ).pack(pady=(34, 10))
+            font=font("h2"), text_color=P["texto"]
+        ).pack(pady=(2, 8))
         barra = ctk.CTkProgressBar(
-            frame, width=320, height=8, mode="indeterminate",
-            fg_color=P["surface"], progress_color=P["primario"]
+            frame, width=320, height=6, mode="indeterminate",
+            fg_color=P["surface"], progress_color=P["acento"]
         )
-        barra.pack(pady=8)
+        barra.pack(pady=6)
         barra.start()
         ctk.CTkLabel(
             frame, text="Validando token y huella de dispositivo en Supabase…",
-            font=F_SMALL, text_color=P["texto_sec"]
+            font=font("small"), text_color=P["texto_sec"]
         ).pack(pady=4)
 
         def _bg_validate():
@@ -225,6 +246,16 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
         self._session_token = None
         self.dni_usuario_activo = None
         self.usuario_activo_info = {}
+        # Al cerrar sesión, restaurar siempre el estilo nativo del sistema operativo
+        try:
+            from core.os_chrome import detectar_so_nativo
+            from core.ui_theme import aplicar_perfil_so
+            if obtener_perfil_so_activo() != detectar_so_nativo():
+                aplicar_perfil_so("auto", persistir=False)
+                self.configure(fg_color=P["bg"])
+                aplicar_chrome_nativo_ventana(self, obtener_perfil_so_activo())
+        except Exception:
+            pass
         if tok:
             threading.Thread(
                 target=lambda: CloudGateway.revocar_sesion_token(tok, self._device_hash),
@@ -400,11 +431,12 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             try:
                 sw = self.winfo_screenwidth()
                 sh = self.winfo_screenheight()
-                x = max(0, (sw - 980) // 2)
-                y = max(0, (sh - 700) // 2)
-                self.geometry(f"980x700+{x}+{y}")
+                x = max(0, (sw - 1180) // 2)
+                y = max(0, (sh - 760) // 2)
+                self.geometry(f"1180x760+{x}+{y}")
             except Exception:
-                self.geometry("980x700")
+                self.geometry("1180x760")
+            self.after(40, lambda: aplicar_chrome_nativo_ventana(self, obtener_perfil_so_activo()))
 
         self._actualizar_texto_btn_fullscreen()
         self.after(90, self._al_redimensionar_ventana)
@@ -419,26 +451,35 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             self._aplicar_pantalla_completa(False)
 
     def _texto_btn_fullscreen(self) -> str:
-        return "🗗 Ventana (Esc)" if self._es_pantalla_completa else "⛶ Pantalla Completa"
+        return "Ventana (Esc)" if self._es_pantalla_completa else "Pantalla completa"
 
     def _actualizar_texto_btn_fullscreen(self):
         if self._btn_fullscreen is not None:
             try:
                 if self._btn_fullscreen.winfo_exists():
-                    self._btn_fullscreen.configure(text=self._texto_btn_fullscreen())
+                    ic_name = "exit_fullscreen" if self._es_pantalla_completa else "fullscreen"
+                    ic = icono_ui(ic_name, color=P["texto_sec"], size=14)
+                    self._btn_fullscreen._ui_icon_ref = ic
+                    cur_txt = self._btn_fullscreen.cget("text")
+                    if cur_txt:
+                        self._btn_fullscreen.configure(text=self._texto_btn_fullscreen(), image=ic)
+                    else:
+                        self._btn_fullscreen.configure(image=ic)
             except Exception:
                 pass
 
     def _colocar_boton_fullscreen_flotante(self):
-        """Coloca un botón discreto en la esquina superior derecha para pantallas centradas."""
+        """Coloca un botón discreto de pantalla completa en pantallas de acceso."""
         self._btn_fullscreen = boton(
             self,
             self._texto_btn_fullscreen(),
             self.alternar_pantalla_completa,
-            variante="neutro",
+            variante="util",
+            icono="exit_fullscreen" if self._es_pantalla_completa else "fullscreen",
+            icono_size=13,
             width=142,
             height=28,
-            font=F_CAPTION,
+            font=font("caption"),
         )
         self._btn_fullscreen.place(relx=0.985, rely=0.022, anchor="ne")
 
@@ -542,80 +583,97 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
         badge_texto: str = "",
         badge_tipo: str = "info",
         cmd_volver=None,
-        texto_volver: str = "← Dashboard",
+        texto_volver: str = "Resumen",
     ) -> ctk.CTkFrame:
-        """Barra superior unificada para vistas internas."""
+        """Cabecera contextual limpia para vistas embebidas al costado del rail lateral."""
+        radio = int(THEME_SPEC.get("radius_card", 8))
         header = ctk.CTkFrame(
-            parent, fg_color=P["surface"], corner_radius=10,
+            parent, fg_color=P["card"], corner_radius=radio,
             border_width=1, border_color=P["borde"]
         )
-        header.pack(fill="x", padx=14, pady=(12, 6))
+        header.pack(fill="x", padx=2, pady=(0, 8))
 
         izq = ctk.CTkFrame(header, fg_color="transparent")
-        izq.pack(side="left", padx=14, pady=10, fill="x", expand=True)
+        izq.pack(side="left", padx=14, pady=9, fill="x", expand=True)
 
         fila_t = ctk.CTkFrame(izq, fg_color="transparent")
         fila_t.pack(anchor="w")
-        ctk.CTkLabel(fila_t, text=titulo, font=F_H2, text_color=P["texto"]).pack(side="left")
+        ctk.CTkLabel(fila_t, text=titulo, font=font("h3"), text_color=P["texto"]).pack(side="left")
         if badge_texto:
             Badge(fila_t, badge_texto, tipo=badge_tipo).pack(side="left", padx=(10, 0))
 
         ctk.CTkLabel(
-            izq, text=subtitulo, font=F_SMALL, text_color=P["texto_sec"],
+            izq, text=subtitulo, font=font("caption"), text_color=P["texto_sec"],
             anchor="w", justify="left"
         ).pack(anchor="w", pady=(2, 0))
 
         der = ctk.CTkFrame(header, fg_color="transparent")
-        der.pack(side="right", padx=14, pady=10)
+        der.pack(side="right", padx=12, pady=9)
+
         if cmd_volver:
-            boton(der, texto_volver, cmd_volver, variante="neutro", width=140, height=32).pack(side="right")
+            lbl_back = texto_volver.replace("←", "").strip() or "Resumen"
+            boton(
+                der, lbl_back, cmd_volver,
+                variante="util", icono="back", icono_size=13, width=116, height=28, font=font("caption")
+            ).pack(side="right")
 
         return header
 
     def pantalla_login(self):
+        self._vista_activa_id = "login"
         self.limpiar_panel(mostrar_fondo=True, destruir_dashboard=True)
         self._colocar_boton_fullscreen_flotante()
 
+        radio_panel = int(THEME_SPEC.get("radius_panel", 10))
+        radio_card = int(THEME_SPEC.get("radius_card", 8))
+        perfil = obtener_perfil_so_activo()
+
         card = ctk.CTkFrame(
-            self, width=444, height=636, corner_radius=0,
+            self, width=452, height=648, corner_radius=radio_panel,
             fg_color=P["card"], border_width=1, border_color=P["borde_fuerte"]
         )
         animar_entrada_panel(card)
         card.pack_propagate(False)
         self._login_card = card
 
-        top = ctk.CTkFrame(card, fg_color=P["surface"], corner_radius=12)
-        top.pack(fill="x", padx=18, pady=(14, 8))
+        top = ctk.CTkFrame(card, fg_color=P["header"], corner_radius=radio_card, border_width=1, border_color=P["borde"])
+        top.pack(fill="x", padx=18, pady=(16, 10))
 
         fila_brand = ctk.CTkFrame(top, fg_color="transparent")
-        fila_brand.pack(fill="x", padx=14, pady=(10, 2))
-        ctk.CTkLabel(
-            fila_brand, text="◈  INDISERV ANALYTICA",
-            font=("Segoe UI Semibold", 13), text_color=P["cian"]
-        ).pack(side="left")
-        Badge(fila_brand, "v3.0 · Cloud BaaS", tipo="info").pack(side="right")
+        fila_brand.pack(fill="x", padx=14, pady=(12, 4))
+        ic_os = icono_ui(
+            "os_windows" if perfil == "windows" else ("os_macos" if perfil == "macos" else "os_linux"),
+            color=P["acento"], size=16
+        )
+        lbl_brand = ctk.CTkLabel(
+            fila_brand, text="  INDISERV ANALYTICA", image=ic_os, compound="left",
+            font=font("small_bold"), text_color=P["acento"]
+        )
+        lbl_brand._ic_ref = ic_os
+        lbl_brand.pack(side="left")
+        Badge(fila_brand, str(THEME_SPEC.get("display_name", "Workbench")), tipo="info").pack(side="right")
 
         ctk.CTkLabel(
             top, text="Portal de Seguridad Técnica",
-            font=F_H2, text_color=P["texto"], anchor="w"
+            font=font("h2"), text_color=P["texto"], anchor="w"
         ).pack(fill="x", padx=14)
         ctk.CTkLabel(
             top, text="Autenticación de operador para telemetría y diagnóstico experto.",
-            font=F_CAPTION, text_color=P["texto_sec"], anchor="w"
-        ).pack(fill="x", padx=14, pady=(0, 10))
+            font=font("caption"), text_color=P["texto_sec"], anchor="w"
+        ).pack(fill="x", padx=14, pady=(2, 12))
 
         cuerpo = ctk.CTkFrame(card, fg_color="transparent")
         cuerpo.pack(fill="x", padx=26, pady=2)
 
-        overline(cuerpo, "DNI del Operador").pack(anchor="w", pady=(2, 1))
-        self.entry_dni = entrada(cuerpo, "Ej. 75509123", width=392, height=36)
-        self.entry_dni.pack(fill="x", pady=(0, 4))
+        overline(cuerpo, "DNI del Operador").pack(anchor="w", pady=(2, 2))
+        self.entry_dni = entrada(cuerpo, "Ej. 75509123", width=396, height=36)
+        self.entry_dni.pack(fill="x", pady=(0, 5))
 
-        overline(cuerpo, "Correo Corporativo / Institucional").pack(anchor="w", pady=(2, 1))
-        self.entry_correo = entrada(cuerpo, "operador@indiserv.pe", width=392, height=36)
-        self.entry_correo.pack(fill="x", pady=(0, 4))
+        overline(cuerpo, "Correo Corporativo / Institucional").pack(anchor="w", pady=(2, 2))
+        self.entry_correo = entrada(cuerpo, "operador@indiserv.pe", width=396, height=36)
+        self.entry_correo.pack(fill="x", pady=(0, 5))
 
-        overline(cuerpo, "Contraseña de Acceso").pack(anchor="w", pady=(2, 1))
+        overline(cuerpo, "Contraseña de Acceso").pack(anchor="w", pady=(2, 2))
         fila_pass = ctk.CTkFrame(cuerpo, fg_color="transparent")
         fila_pass.pack(fill="x")
         self.entry_pass = entrada(fila_pass, "••••••••", show="*", width=342, height=36)
@@ -627,22 +685,22 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             self.entry_pass.configure(show="" if self._ver_pass else "*")
             btn_ojo.configure(text="Ocultar" if self._ver_pass else "Ver")
 
-        btn_ojo = boton(fila_pass, "Ver", _toggle_pass, variante="neutro", width=56, height=36, font=F_CAPTION)
+        btn_ojo = boton(fila_pass, "Ver", _toggle_pass, variante="neutro", width=58, height=36, font=font("caption"))
         btn_ojo.pack(side="left", padx=(6, 0))
 
         self.entry_pass.bind("<Return>", lambda e: self._iniciar_login_async())
 
         self.lbl_login_error = ctk.CTkLabel(
-            card, text="", text_color=COLOR_ERR, font=F_SMALL, wraplength=390
+            card, text="", text_color=P["rojo"], font=font("small"), wraplength=396
         )
         self.lbl_login_error.pack(pady=(4, 2))
 
         acciones = ctk.CTkFrame(card, fg_color="transparent")
-        acciones.pack(fill="x", padx=26, pady=(2, 8))
+        acciones.pack(fill="x", padx=26, pady=(2, 10))
 
         self.btn_ingresar = boton(
-            acciones, "Ingresar a Consola de Operaciones  →",
-            self._iniciar_login_async, variante="primario", width=392, height=38
+            acciones, "Ingresar a Consola de Operaciones",
+            self._iniciar_login_async, variante="primario", icono="play", icono_size=14, width=396, height=38
         )
         self.btn_ingresar.pack(fill="x", pady=(0, 6))
 
@@ -657,7 +715,7 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             "google",
             lambda: self._iniciar_oauth_async("google", origen="login"),
             texto="  Continuar con Google",
-            width=392,
+            width=396,
             height=35,
         )
         self.btn_google_login.pack(fill="x", pady=(0, 5))
@@ -667,30 +725,33 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             "github",
             lambda: self._iniciar_oauth_async("github", origen="login"),
             texto="  Continuar con GitHub",
-            width=392,
+            width=396,
             height=35,
         )
         self.btn_github_login.pack(fill="x")
 
         self.btn_cancelar_oauth_login = boton(
             self._oauth_box_login,
-            "✖ Cancelar espera en navegador",
+            "Cancelar espera en navegador",
             lambda: self.cancelar_oauth_activo(origen="login"),
             variante="peligro",
-            width=392,
+            icono="close",
+            icono_size=13,
+            icono_color="#fca5a5",
+            width=396,
             height=35,
-            font=F_SMALL,
+            font=font("small"),
         )
 
         boton(
             acciones, "Crear Nueva Cuenta de Operador",
-            self.pantalla_registro, variante="fantasma", width=392, height=32
+            self.pantalla_registro, variante="fantasma", width=396, height=32, font=font("small")
         ).pack(fill="x", pady=(0, 5))
 
         boton(
-            acciones, "🔑 ¿Olvidaste tu contraseña?",
-            self.pantalla_recuperar_password, variante="util", width=392, height=28,
-            font=F_CAPTION, hover_border_color=P["ambar"]
+            acciones, "¿Olvidaste tu contraseña?",
+            self.pantalla_recuperar_password, variante="util", icono="key", icono_size=13,
+            width=396, height=30, font=font("caption"), hover_border_color=P["ambar"]
         ).pack(fill="x")
 
     def pantalla_recuperar_password(self):
@@ -702,6 +763,7 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
                 pass
             self._otp_timer_after = None
 
+        self._vista_activa_id = "recuperar"
         self.limpiar_panel(mostrar_fondo=True)
         self._colocar_boton_fullscreen_flotante()
 
@@ -716,18 +778,24 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             "busy": False,
         }
 
+        radio_panel = int(THEME_SPEC.get("radius_panel", 10))
+        radio_card = int(THEME_SPEC.get("radius_card", 8))
         card = ctk.CTkFrame(
-            self, width=460, height=540, corner_radius=0,
+            self, width=460, height=540, corner_radius=radio_panel,
             fg_color=P["card"], border_width=1, border_color=P["borde_fuerte"]
         )
         animar_entrada_panel(card)
         card.pack_propagate(False)
 
-        top = ctk.CTkFrame(card, fg_color=P["surface"], corner_radius=12)
+        top = ctk.CTkFrame(card, fg_color=P["header"], corner_radius=radio_card, border_width=1, border_color=P["borde"])
         top.pack(fill="x", padx=18, pady=(16, 8))
-        ctk.CTkLabel(
-            top, text="🔑 Recuperar Contraseña", font=F_H2, text_color=P["ambar"], anchor="w"
-        ).pack(fill="x", padx=14, pady=(12, 2))
+        ic_key = icono_ui("key", color=P["ambar"], size=16)
+        lbl_rec = ctk.CTkLabel(
+            top, text="  Recuperar Contraseña", image=ic_key, compound="left",
+            font=font("h2"), text_color=P["ambar"], anchor="w"
+        )
+        lbl_rec._ic_ref = ic_key
+        lbl_rec.pack(fill="x", padx=14, pady=(12, 2))
         lbl_sub = ctk.CTkLabel(
             top,
             text="Ingrese su DNI y correo registrado. Enviaremos un código de 6 dígitos para restablecer su clave.",
@@ -1077,6 +1145,7 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
                 pass
             self._otp_timer_after = None
 
+        self._vista_activa_id = "otp"
         self.limpiar_panel(mostrar_fondo=True)
         self._colocar_boton_fullscreen_flotante()
 
@@ -1087,21 +1156,27 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
             "busy": False,
         }
 
+        radio_panel = int(THEME_SPEC.get("radius_panel", 10))
+        radio_card = int(THEME_SPEC.get("radius_card", 8))
         card = ctk.CTkFrame(
-            self, width=460, height=440, corner_radius=0,
+            self, width=460, height=440, corner_radius=radio_panel,
             fg_color=P["card"], border_width=1, border_color=P["borde_fuerte"]
         )
         animar_entrada_panel(card)
         card.pack_propagate(False)
 
-        top = ctk.CTkFrame(card, fg_color=P["surface"], corner_radius=12)
+        top = ctk.CTkFrame(card, fg_color=P["header"], corner_radius=radio_card, border_width=1, border_color=P["borde"])
         top.pack(fill="x", padx=18, pady=(18, 10))
         titulo = (
             "Verificación de Registro" if proposito == "register" else "Nuevo Dispositivo Detectado"
         )
-        ctk.CTkLabel(top, text=f"🔐 {titulo}", font=F_H2, text_color=P["texto"], anchor="w").pack(
-            fill="x", padx=14, pady=(12, 2)
+        ic_lock = icono_ui("lock", color=P["acento"], size=16)
+        lbl_otp_tit = ctk.CTkLabel(
+            top, text=f"  {titulo}", image=ic_lock, compound="left",
+            font=font("h2"), text_color=P["texto"], anchor="w"
         )
+        lbl_otp_tit._ic_ref = ic_lock
+        lbl_otp_tit.pack(fill="x", padx=14, pady=(12, 2))
         ctk.CTkLabel(
             top,
             text=f"Enviamos un código de 6 dígitos a: {masked_email}",
@@ -1254,39 +1329,69 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
 
     def _mostrar_splash_carga(self):
         """Reemplaza el login por un indicador de carga mientras el hilo trabaja."""
+        self._vista_activa_id = "splash"
         self.limpiar_panel(mostrar_fondo=True)
 
+        radio_panel = int(THEME_SPEC.get("radius_panel", 10))
         frame = ctk.CTkFrame(
-            self, width=420, height=220, corner_radius=0,
+            self, width=468, height=286, corner_radius=radio_panel,
             fg_color=P["card"], border_width=1, border_color=P["borde_fuerte"]
         )
         animar_entrada_panel(frame)
         frame.pack_propagate(False)
 
+        self._anim_splash = AnimacionCargaFluida(frame, ancho=82, alto=82, bg_color=P["card"])
+        self._anim_splash.pack(pady=(20, 4))
+        self._anim_splash.iniciar()
+
         fila = ctk.CTkFrame(frame, fg_color="transparent")
-        fila.pack(pady=(28, 6))
-        self._pulso_splash = PuntoPulso(fila, color=P["cian"])
+        fila.pack(pady=(2, 4))
+        self._pulso_splash = PuntoPulso(fila, color=P["acento"])
         self._pulso_splash.pack(side="left", padx=(0, 8))
         self._pulso_splash.iniciar()
         ctk.CTkLabel(
-            fila, text="Escaneando Hardware del Equipo…", font=F_H2, text_color=P["texto"]
+            fila, text="Escaneando Hardware del Equipo…", font=font("h2"), text_color=P["texto"]
         ).pack(side="left")
 
         self._barra_carga = ctk.CTkProgressBar(
-            frame, width=330, height=10, mode="indeterminate",
-            fg_color=P["surface"], progress_color=P["primario"]
+            frame, width=356, height=6, mode="indeterminate",
+            fg_color=P["surface"], progress_color=P["acento"]
         )
-        self._barra_carga.pack(pady=12)
+        self._barra_carga.pack(pady=(8, 8))
         self._barra_carga.start()
 
         self._lbl_estado_carga = ctk.CTkLabel(
             frame,
-            text="Consultando sensores WMI / psutil: CPU, RAM, GPU, Discos y Red…",
-            font=F_SMALL, text_color=P["texto_sec"], wraplength=360
+            text="1/4 · Consultando CPU, memoria RAM y arquitectura SMBIOS…",
+            font=font("small"), text_color=P["texto_sec"], wraplength=396
         )
-        self._lbl_estado_carga.pack(pady=6)
+        self._lbl_estado_carga.pack(pady=4)
 
-        Badge(frame, f"Operador autenticado: {self.dni_usuario_activo}", tipo="ok").pack(pady=(4, 0))
+        Badge(frame, f"Operador autenticado: {self.dni_usuario_activo}", tipo="ok").pack(pady=(6, 0))
+
+        # Rotación suave de etapas durante el escaneo para dar feedback continuo
+        etapas = [
+            "1/4 · Consultando CPU, memoria RAM y arquitectura SMBIOS…",
+            "2/4 · Analizando GPU, discos físicos y salud S.M.A.R.T.…",
+            "3/4 · Auditando red, drivers PnP y aplicaciones de arranque…",
+            "4/4 · Preparando Workbench nativo y osciloscopio en vivo…",
+        ]
+
+        def _rotar_etapa(idx: int = 1):
+            if self._vista_activa_id != "splash":
+                return
+            lbl = getattr(self, "_lbl_estado_carga", None)
+            if lbl is None:
+                return
+            try:
+                if not lbl.winfo_exists():
+                    return
+                lbl.configure(text=etapas[idx % len(etapas)])
+            except Exception:
+                return
+            self.after(1450, lambda i=idx + 1: _rotar_etapa(i))
+
+        self.after(1450, lambda: _rotar_etapa(1))
 
         hilo = threading.Thread(target=self._hilo_escaneo_hardware, daemon=True)
         hilo.start()
@@ -1307,28 +1412,44 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
                 "_error": str(exc),
             }
         self._post_ui(self.pantalla_dashboard)
+        # Sincronizar en segundo plano compras verificadas (estilos SO premium)
+        tok = getattr(self, "_session_token", None)
+        if tok:
+            try:
+                res_cat = CloudGateway.obtener_catalogo_tienda(tok, self._device_hash)
+                if res_cat.get("ok"):
+                    owned = list(res_cat.get("owned_items") or [])
+                    self.usuario_activo_info["owned_items"] = owned
+                    if res_cat.get("plan_tier"):
+                        self.usuario_activo_info["plan_tier"] = res_cat.get("plan_tier")
+                    self._post_ui(lambda ow=owned: self._sincronizar_estilo_so_con_cuenta(ow))
+            except Exception:
+                pass
 
     def pantalla_registro(self):
+        self._vista_activa_id = "registro"
         self.limpiar_panel(mostrar_fondo=True)
         self._colocar_boton_fullscreen_flotante()
 
+        radio_panel = int(THEME_SPEC.get("radius_panel", 10))
+        radio_card = int(THEME_SPEC.get("radius_card", 8))
         frame = ctk.CTkFrame(
-            self, width=460, height=654, corner_radius=0,
+            self, width=464, height=660, corner_radius=radio_panel,
             fg_color=P["card"], border_width=1, border_color=P["borde_fuerte"]
         )
         animar_entrada_panel(frame)
         frame.pack_propagate(False)
         self._registro_card = frame
 
-        top = ctk.CTkFrame(frame, fg_color=P["surface"], corner_radius=12)
+        top = ctk.CTkFrame(frame, fg_color=P["header"], corner_radius=radio_card, border_width=1, border_color=P["borde"])
         top.pack(fill="x", padx=18, pady=(14, 6))
         ctk.CTkLabel(
-            top, text="Registro de Operador Autorizado", font=F_H2, text_color=P["texto"], anchor="w"
-        ).pack(fill="x", padx=14, pady=(9, 2))
+            top, text="Registro de Operador Autorizado", font=font("h2"), text_color=P["texto"], anchor="w"
+        ).pack(fill="x", padx=14, pady=(10, 2))
         ctk.CTkLabel(
             top, text="Validación contra padrón oficial público UNMSM en Supabase.",
-            font=F_CAPTION, text_color=P["texto_sec"], anchor="w"
-        ).pack(fill="x", padx=14, pady=(0, 9))
+            font=font("caption"), text_color=P["texto_sec"], anchor="w"
+        ).pack(fill="x", padx=14, pady=(0, 10))
 
         cuerpo = ctk.CTkFrame(frame, fg_color="transparent")
         cuerpo.pack(fill="x", padx=26)
@@ -1405,17 +1526,20 @@ class AppIndiServ(DashboardMixin, DiagnosticoMixin, StressYArbolMixin, ModalesMi
 
         self.btn_cancelar_oauth_registro = boton(
             self._oauth_box_registro,
-            "✖ Cancelar espera en navegador",
+            "Cancelar espera en navegador",
             lambda: self.cancelar_oauth_activo(origen="registro"),
             variante="peligro",
+            icono="close",
+            icono_size=13,
+            icono_color="#fca5a5",
             width=390,
             height=34,
-            font=F_SMALL,
+            font=font("small"),
         )
 
         boton(
-            acciones, "← Volver al Login", self.pantalla_login,
-            variante="fantasma", width=390, height=30
+            acciones, "Volver al Login", self.pantalla_login,
+            variante="fantasma", icono="back", icono_size=13, width=390, height=30, font=font("small")
         ).pack(fill="x")
 
     def procesar_registro(self):

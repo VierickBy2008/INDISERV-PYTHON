@@ -22,11 +22,24 @@ from core.diagnostico import EvaluadorTelemetria, obtener_dictamen
 from core.gemelo_digital import abrir_gemelo_digital
 from core.legal import POLITICA_PRIVACIDAD_TEXTO, VERSION_POLITICA
 from core.security import clear_session_token, generate_secure_ticket_id
+from core.os_chrome import (
+    OS_THEMES,
+    OS_THEME_BY_ITEM_ID,
+    OS_THEME_ITEM_IDS,
+    OS_THEME_PRICE_LABEL,
+    detectar_so_nativo,
+    estilo_so_desbloqueado,
+    item_id_estilo_so,
+)
+from core.ui_icons import icono_ui
 from core.ui_theme import (
     P,
     F_H1, F_H2, F_H3, F_SMALL, F_CAPTION,
     Badge,
     boton,
+    font,
+    obtener_perfil_so_activo,
+    obtener_preferencia_so,
     tarjeta,
     entrada,
     overline,
@@ -356,17 +369,20 @@ class ModalesMixin:
 
         enc = ctk.CTkFrame(card, fg_color="transparent")
         enc.pack(fill="x", padx=16, pady=(14, 4))
-        ctk.CTkLabel(
-            enc, text="🌐 Gemelo Digital 3D en la Nube",
-            font=F_H2, text_color=P["cian"]
-        ).pack(side="left")
+        ic_3d = icono_ui("twin3d", color=P["acento"], size=18)
+        lbl_3d = ctk.CTkLabel(
+            enc, text="  Gemelo Digital 3D en la Nube", image=ic_3d, compound="left",
+            font=font("h2"), text_color=P["acento"]
+        )
+        lbl_3d._ic_ref = ic_3d
+        lbl_3d.pack(side="left")
         Badge(enc, f"Ticket: {id_ticket}", tipo="info").pack(side="right")
 
         ctk.CTkLabel(
             card,
             text="El visor interactivo 3D se abrió en su navegador predeterminado. "
                  "El enlace temporal expira en 72 horas y no se copia automáticamente al portapapeles.",
-            font=F_SMALL, text_color=P["texto_sec"], wraplength=510, justify="left", anchor="w"
+            font=font("small"), text_color=P["texto_sec"], wraplength=510, justify="left", anchor="w"
         ).pack(fill="x", padx=16, pady=(2, 8))
 
         current_url = {"val": url}
@@ -377,8 +393,8 @@ class ModalesMixin:
 
         lbl_copiado = ctk.CTkLabel(
             card,
-            text="🔒 Enlace con vigencia de 72 h · Presiona 'Copiar Enlace' solo si deseas compartirlo",
-            font=F_SMALL, text_color=P["cian"]
+            text="Enlace temporal con vigencia de 72 h · Presiona 'Copiar Enlace' solo si deseas compartirlo",
+            font=font("small"), text_color=P["acento"]
         )
         lbl_copiado.pack(pady=(2, 6))
 
@@ -387,9 +403,9 @@ class ModalesMixin:
                 self.clipboard_clear()
                 self.clipboard_append(current_url["val"])
                 self.update()
-                lbl_copiado.configure(text="✔ Enlace temporal copiado al portapapeles", text_color=COLOR_OK)
+                lbl_copiado.configure(text="Enlace temporal copiado al portapapeles", text_color=P["primario"])
             except Exception as e:
-                lbl_copiado.configure(text=f"Error al copiar: {e}", text_color=COLOR_ERR)
+                lbl_copiado.configure(text=f"Error al copiar: {e}", text_color=P["rojo"])
 
         def rotar_enlace():
             btn_rotar.configure(state="disabled", text="Rotando…")
@@ -401,7 +417,7 @@ class ModalesMixin:
                 def _apply():
                     if not v.winfo_exists():
                         return
-                    btn_rotar.configure(state="normal", text="🔄 Rotar Enlace")
+                    btn_rotar.configure(state="normal", text="Rotar Enlace")
                     if res.get("ok") and res.get("share_token"):
                         from urllib.parse import quote
                         from core.config import WEB_VIEWER_URL
@@ -412,13 +428,13 @@ class ModalesMixin:
                         entry_url.insert(0, new_url)
                         entry_url.configure(state="readonly")
                         lbl_copiado.configure(
-                            text="✔ Enlace anterior revocado; nuevo token vigente por 72 h",
-                            text_color=COLOR_OK,
+                            text="Enlace anterior revocado; nuevo token vigente por 72 h",
+                            text_color=P["primario"],
                         )
                     else:
                         lbl_copiado.configure(
-                            text=f"✖ {res.get('error') or res.get('error_conexion') or 'No se pudo rotar el enlace.'}",
-                            text_color=COLOR_ERR,
+                            text=f"Error: {res.get('error') or res.get('error_conexion') or 'No se pudo rotar el enlace.'}",
+                            text_color=P["rojo"],
                         )
 
                 self._post_ui(_apply)
@@ -428,15 +444,15 @@ class ModalesMixin:
         btn_box = ctk.CTkFrame(card, fg_color="transparent")
         btn_box.pack(pady=10)
 
-        boton(btn_box, "📋 Copiar Enlace", copiar_portapapeles,
-              variante="azul", width=130, height=34, font=F_SMALL).pack(side="left", padx=4)
-        btn_rotar = boton(btn_box, "🔄 Rotar Enlace", rotar_enlace,
-              variante="ambar", width=128, height=34, font=F_SMALL)
+        boton(btn_box, "Copiar Enlace", copiar_portapapeles,
+              variante="azul", icono="copy", icono_size=14, width=132, height=34, font=font("small_bold")).pack(side="left", padx=4)
+        btn_rotar = boton(btn_box, "Rotar Enlace", rotar_enlace,
+              variante="ambar", icono="refresh", icono_size=14, width=132, height=34, font=font("small_bold"))
         btn_rotar.pack(side="left", padx=4)
-        boton(btn_box, "🌐 Reabrir", lambda: webbrowser.open(current_url["val"]),
-              variante="primario", width=108, height=34, font=F_SMALL).pack(side="left", padx=4)
+        boton(btn_box, "Reabrir", lambda: webbrowser.open(current_url["val"]),
+              variante="primario", icono="external", icono_size=14, width=110, height=34, font=font("small_bold")).pack(side="left", padx=4)
         boton(btn_box, "Cerrar", v.destroy,
-              variante="neutro", width=88, height=34, font=F_SMALL).pack(side="left", padx=4)
+              variante="neutro", width=88, height=34, font=font("small")).pack(side="left", padx=4)
 
     def guardar_reporte_final(self, permanecer: bool = False) -> tuple[str, str]:
         """Exporta el reporte en TXT y JSON, registra bitácora y sincroniza en la nube."""
@@ -517,10 +533,13 @@ class ModalesMixin:
 
         enc = ctk.CTkFrame(card, fg_color="transparent")
         enc.pack(fill="x", padx=14, pady=(12, 6))
-        ctk.CTkLabel(
-            enc, text="🛡️ Política de Privacidad y Términos de Uso",
-            font=F_H2, text_color=P["cian"]
-        ).pack(side="left")
+        ic_sh = icono_ui("shield", color=P["acento"], size=18)
+        lbl_priv = ctk.CTkLabel(
+            enc, text="  Política de Privacidad y Términos de Uso", image=ic_sh, compound="left",
+            font=font("h2"), text_color=P["acento"]
+        )
+        lbl_priv._ic_ref = ic_sh
+        lbl_priv.pack(side="left")
         Badge(enc, VERSION_POLITICA, tipo="info").pack(side="right")
 
         box = ctk.CTkTextbox(card, width=620, height=360, **estilo_textbox())
@@ -537,22 +556,49 @@ class ModalesMixin:
                 toast(self, "Política de Privacidad y Términos aceptados.", tipo="ok", duracion_ms=2200)
 
             boton(
-                fila_btn, "✔ He leído y Acepto los Términos",
-                _aceptar_y_cerrar, variante="primario", width=250, height=34, font=F_SMALL
+                fila_btn, "He leído y Acepto los Términos",
+                _aceptar_y_cerrar, variante="primario", icono="check", icono_size=14, width=250, height=34, font=font("small_bold")
             ).pack(side="left", padx=6)
 
         boton(
             fila_btn, "Cerrar", v.destroy,
-            variante="neutro", width=120, height=34, font=F_SMALL
+            variante="neutro", width=120, height=34, font=font("small")
         ).pack(side="left", padx=6)
 
-    def modal_mi_cuenta(self):
-        """Sección Mi Cuenta: portada, foto de perfil, cambio de contraseña con OTP y eliminación total."""
-        v = ctk.CTkToplevel(self)
-        estilizar_toplevel(v, self, "Mi Cuenta y Seguridad — IndiServ Analytica", 820, 700)
+    def modal_mi_cuenta(self, tab_inicial: str | None = None, _usar_skeleton: bool = True):
+        """Sección Mi Cuenta: portada, foto de perfil, tienda, estilos de SO (S/ 10), seguridad OTP y ARCO."""
+        from ui.workbench_shell import _EmbeddedViewHost
 
-        card = tarjeta(v)
-        card.pack(fill="both", expand=True, padx=16, pady=16)
+        if self._mostrar_vista_cacheada_en_workbench("cuenta", "Mi Cuenta y Tienda"):
+            tabs_ref = getattr(self, "_cuenta_tabs_ref", None)
+            if tab_inicial and tabs_ref is not None:
+                try:
+                    if tabs_ref.winfo_exists():
+                        tabs_ref.set(tab_inicial)
+                except Exception:
+                    pass
+            return
+
+        if _usar_skeleton and self._workbench_activo():
+            self._ejecutar_con_skeleton(
+                "cuenta",
+                lambda ti=tab_inicial: self.modal_mi_cuenta(tab_inicial=ti, _usar_skeleton=False),
+                titulo="Mi Cuenta y Tienda",
+                subtitulo="Sincronizando perfil vivo, cosméticos y estilos de SO…",
+            )
+            return
+
+        stage_host = self._montar_vista_en_workbench("cuenta", "Mi Cuenta y Tienda", cacheable=True)
+        embebido = stage_host is not None
+        if embebido:
+            v = _EmbeddedViewHost(self, stage_host)
+            card = tarjeta(stage_host)
+            card.pack(fill="both", expand=True, padx=2, pady=0)
+        else:
+            v = ctk.CTkToplevel(self)
+            estilizar_toplevel(v, self, "Mi Cuenta y Seguridad — IndiServ Analytica", 860, 710)
+            card = tarjeta(v)
+            card.pack(fill="both", expand=True, padx=16, pady=16)
 
         info = getattr(self, "usuario_activo_info", {}) or {}
         dni = str(self.dni_usuario_activo or info.get("dni") or "").strip()
@@ -560,29 +606,211 @@ class ModalesMixin:
 
         enc = ctk.CTkFrame(card, fg_color="transparent")
         enc.pack(fill="x", padx=16, pady=(12, 6))
-        ctk.CTkLabel(
-            enc, text="👤 Mi Cuenta y Seguridad", font=F_H2, text_color=P["texto"]
-        ).pack(side="left")
+        ic_acc = icono_ui("account", color=P["acento"], size=18)
+        lbl_acc = ctk.CTkLabel(
+            enc, text="  Mi Cuenta, Tienda y Seguridad", image=ic_acc, compound="left", font=font("h2"), text_color=P["texto"]
+        )
+        lbl_acc._ic_ref = ic_acc
+        lbl_acc.pack(side="left")
         Badge(enc, f"DNI {dni or 'LOCAL'}", tipo="info").pack(side="left", padx=(10, 0))
         boton(
-            enc, "🛡️ Política v2.0", self.modal_politica_privacidad,
-            variante="util", width=122, height=28, font=F_CAPTION
+            enc, "Política v2.0", self.modal_politica_privacidad,
+            variante="util", icono="shield", icono_size=13, width=122, height=28, font=font("caption")
         ).pack(side="right")
 
         if not tok or not dni:
             ctk.CTkLabel(
                 card,
                 text="Inicie sesión con su cuenta verificada para administrar su foto de perfil, "
-                     "cambiar su contraseña o eliminar su cuenta.",
-                font=F_SMALL, text_color=P["texto_sec"], wraplength=600, justify="center"
+                     "comprar estilos de SO, cambiar su contraseña o eliminar su cuenta.",
+                font=font("small"), text_color=P["texto_sec"], wraplength=600, justify="center"
             ).pack(pady=40)
-            boton(card, "Cerrar", v.destroy, variante="neutro", width=120, height=34).pack()
+            if not embebido:
+                boton(card, "Cerrar", v.destroy, variante="neutro", width=120, height=34).pack()
             return
 
         tabs = ctk.CTkTabview(card, **estilo_tabview())
         tabs.pack(fill="both", expand=True, padx=14, pady=(2, 12))
-        for tname in ("Perfil y Foto", "Perfil Vivo y Tienda", "Equipos Confiables", "Cambiar Contraseña", "Eliminar Cuenta"):
+        self._cuenta_tabs_ref = tabs
+        for tname in ("Perfil y Foto", "Perfil Vivo y Tienda", "Estilo de SO", "Equipos Confiables", "Cambiar Contraseña", "Eliminar Cuenta"):
             tabs.add(tname)
+        if tab_inicial and tab_inicial in ("Perfil y Foto", "Perfil Vivo y Tienda", "Estilo de SO", "Equipos Confiables", "Cambiar Contraseña", "Eliminar Cuenta"):
+            tabs.set(tab_inicial)
+
+        # ── TAB: ESTILO DE SO (NATIVO GRATIS · OTROS SO PREMIUM S/ 10.00) ─────
+        t_os = tabs.tab("Estilo de SO")
+        scroll_os = ctk.CTkScrollableFrame(t_os, fg_color="transparent")
+        scroll_os.pack(fill="both", expand=True, padx=6, pady=6)
+        habilitar_scroll_fluido(scroll_os)
+
+        hdr_os = ctk.CTkFrame(scroll_os, fg_color="transparent")
+        hdr_os.pack(fill="x", padx=8, pady=(4, 4))
+        overline(
+            hdr_os,
+            f"Identidad Nativa por SO · Personalización de Otros SO ({OS_THEME_PRICE_LABEL})",
+            color=P["acento"],
+        ).pack(side="left", fill="x", expand=True)
+
+        so_nativo = detectar_so_nativo()
+        so_nativo_lbl = str(OS_THEMES[so_nativo]["spec"]["display_name"])
+        ctk.CTkLabel(
+            scroll_os,
+            text=(
+                f"Este ejecutable corre sobre {so_nativo.upper()} e incluye gratis su diseño nativo ({so_nativo_lbl}). "
+                f"Si deseas usar la interfaz de otro sistema operativo en este equipo, puedes desbloquear cada estilo "
+                f"de forma permanente en tu cuenta por {OS_THEME_PRICE_LABEL} (Mercado Pago / Tarjeta / Yape)."
+            ),
+            font=font("small"), text_color=P["texto_sec"], wraplength=740, justify="left", anchor="w"
+        ).pack(fill="x", padx=8, pady=(0, 6))
+
+        lbl_os_status = ctk.CTkLabel(
+            scroll_os, text="", font=font("caption"), text_color=P["acento"], anchor="w", wraplength=740, justify="left"
+        )
+        lbl_os_status.pack(fill="x", padx=8, pady=(0, 6))
+
+        box_os_cards = ctk.CTkFrame(scroll_os, fg_color="transparent")
+        box_os_cards.pack(fill="x", padx=4, pady=2)
+
+        def _comprar_estilo_so(clave_so: str, titulo_so: str):
+            iid = item_id_estilo_so(clave_so)
+            lbl_os_status.configure(
+                text=f"Generando enlace de pago ({OS_THEME_PRICE_LABEL}) para {titulo_so}…",
+                text_color=P["acento"],
+            )
+
+            def _bg():
+                res = CloudGateway.crear_checkout_compra(tok, self._device_hash, iid)
+
+                def _apply():
+                    if not v.winfo_exists():
+                        return
+                    if res.get("ok") and res.get("checkout_url"):
+                        from urllib.parse import urlparse
+                        raw_checkout = str(res["checkout_url"]).strip()
+                        parsed_chk = urlparse(raw_checkout)
+                        chk_host = (parsed_chk.hostname or "").lower()
+                        allowed_mp = (
+                            parsed_chk.scheme == "https"
+                            and (
+                                chk_host == "mercadopago.com"
+                                or chk_host.endswith(".mercadopago.com")
+                                or chk_host == "mercadopago.com.pe"
+                                or chk_host.endswith(".mercadopago.com.pe")
+                                or chk_host.endswith(".mercadolibre.com")
+                                or chk_host.endswith(".mercadolibre.com.pe")
+                            )
+                        )
+                        if not allowed_mp:
+                            lbl_os_status.configure(
+                                text="Enlace de pago bloqueado por seguridad: dominio fuera de lista blanca Mercado Pago.",
+                                text_color=P["rojo"],
+                            )
+                            return
+                        webbrowser.open(raw_checkout)
+                        lbl_os_status.configure(
+                            text=f"Checkout abierto en navegador ({titulo_so} · {OS_THEME_PRICE_LABEL}). Completa el pago y pulsa 'Actualizar compras'.",
+                            text_color=P["primario"],
+                        )
+                    else:
+                        err_txt = str(res.get("error") or res.get("error_conexion") or "No se pudo iniciar el pago.")
+                        lbl_os_status.configure(
+                            text=f"{err_txt} (Asegúrate de haber aplicado la migración SQL 20261203_os_theme_packs_10pen.sql en Supabase).",
+                            text_color=P["ambar"],
+                        )
+
+                self._post_ui(_apply)
+
+            threading.Thread(target=_bg, daemon=True).start()
+
+        def _aplicar_estilo_so_validado(clave_so: str):
+            owned_now = self._obtener_owned_items_usuario()
+            self.after(15, lambda c=clave_so, ow=owned_now: self.cambiar_perfil_so(c, validar_compra=True, owned_items=ow))
+
+        def _render_estilos_so():
+            if not box_os_cards.winfo_exists():
+                return
+            for w in box_os_cards.winfo_children():
+                w.destroy()
+            perfil_activo = obtener_perfil_so_activo()
+            owned_now = set(self._obtener_owned_items_usuario())
+            tarjetas_so = (
+                (
+                    "windows",
+                    "Windows 11 · Fluent Hardware Workbench",
+                    "os_windows",
+                    "Mica grafito (#161920), foco Azul Hielo (#38BDF8), barra lateral con indicador de 3px, DWM nativo y Cascadia Mono.",
+                    OS_THEMES["windows"]["palette"]["acento"],
+                ),
+                (
+                    "macos",
+                    "macOS · Instruments & Studio Precision",
+                    "os_macos",
+                    "Grafito neutro (#141518), Source List con semáforos de estudio, barra segmentada superior, Acero (#64D2FF) y Verde (#30D158).",
+                    OS_THEMES["macos"]["palette"]["acento"],
+                ),
+                (
+                    "linux",
+                    "Linux · GTK4 Libadwaita + Neoterminal",
+                    "os_linux",
+                    "Carbón mate (#101215), HeaderBar Adwaita (#202227), acento Phosphor Teal (#14B8A6), bordes técnicos y atajos [1]–[7].",
+                    OS_THEMES["linux"]["palette"]["acento"],
+                ),
+            )
+            for clave_so, tit_so, ic_so_name, desc_so, col_sw in tarjetas_so:
+                es_nativo = clave_so == so_nativo
+                es_activo = clave_so == perfil_activo
+                desbloqueado = estilo_so_desbloqueado(clave_so, owned_items=owned_now)
+
+                c_so = ctk.CTkFrame(
+                    box_os_cards,
+                    fg_color=P["acento_bg"] if es_activo else P["surface"],
+                    corner_radius=8,
+                    border_width=1,
+                    border_color=col_sw if es_activo else P["borde"],
+                )
+                c_so.pack(fill="x", padx=4, pady=5)
+
+                f_left = ctk.CTkFrame(c_so, fg_color="transparent")
+                f_left.pack(side="left", fill="x", expand=True, padx=12, pady=10)
+
+                f_title = ctk.CTkFrame(f_left, fg_color="transparent")
+                f_title.pack(fill="x")
+                ic_s = icono_ui(ic_so_name, color=col_sw, size=16)
+                lbl_s = ctk.CTkLabel(
+                    f_title, text=f"  {tit_so}", image=ic_s, compound="left",
+                    font=font("h3"), text_color=P["texto"], anchor="w"
+                )
+                lbl_s._ic_ref = ic_s
+                lbl_s.pack(side="left")
+
+                if es_nativo:
+                    Badge(f_title, "SO NATIVO · INCLUIDO", tipo="ok").pack(side="left", padx=(8, 0))
+                elif desbloqueado:
+                    Badge(f_title, "COMPRADO", tipo="info").pack(side="left", padx=(8, 0))
+                else:
+                    Badge(f_title, f"PREMIUM · {OS_THEME_PRICE_LABEL}", tipo="warn").pack(side="left", padx=(8, 0))
+
+                ctk.CTkLabel(
+                    f_left, text=desc_so, font=font("caption"), text_color=P["texto_sec"],
+                    wraplength=540, justify="left", anchor="w"
+                ).pack(anchor="w", pady=(3, 0))
+
+                if es_activo:
+                    Badge(c_so, "ACTIVO", tipo="ok").pack(side="right", padx=14)
+                elif desbloqueado:
+                    boton(
+                        c_so, "Aplicar Estilo",
+                        lambda c=("auto" if es_nativo else clave_so): _aplicar_estilo_so_validado(c),
+                        variante="primario", width=130, height=30, font=font("small_bold"),
+                    ).pack(side="right", padx=14)
+                else:
+                    boton(
+                        c_so, f"Comprar {OS_THEME_PRICE_LABEL}",
+                        lambda c=clave_so, t=tit_so: _comprar_estilo_so(c, t),
+                        variante="ambar", icono="lock", icono_size=13, width=148, height=30, font=font("small_bold"),
+                    ).pack(side="right", padx=14)
+
+        _render_estilos_so()
 
         _THEME_BORDERS = {
             "theme_emerald": P["primario"],
@@ -1197,6 +1425,12 @@ class ModalesMixin:
         }
 
         def _equipar_cosmetico(item_row: dict):
+            iid = str(item_row.get("item_id") or "")
+            # Paquete de estilo de sistema operativo (S/ 10.00 o nativo incluido)
+            if iid in OS_THEME_BY_ITEM_ID:
+                perfil_obj = OS_THEME_BY_ITEM_ID[iid]
+                self.cambiar_perfil_so(perfil_obj, validar_compra=True)
+                return
             cat = str(item_row.get("category") or "")
             field = _cat_to_field.get(cat)
             if not field:
@@ -1325,6 +1559,7 @@ class ModalesMixin:
                     tier = str(res.get("plan_tier") or "free")
                     self.usuario_activo_info["owned_items"] = list(owned)
                     self.usuario_activo_info["plan_tier"] = tier
+                    _render_estilos_so()
                     lbl_store_msg.configure(
                         text=f"Plan actual: {tier.upper()} · Cosméticos desbloqueados: {len(owned)} · Catálogo: {len(items)} ítems.",
                         text_color=P["texto_sec"],
@@ -1333,10 +1568,16 @@ class ModalesMixin:
                         iid = str(it.get("item_id") or "")
                         cat = str(it.get("category") or "")
                         price_c = int(it.get("price_cents") or 0)
-                        is_free = price_c <= 0
+                        es_os_pack = iid in OS_THEME_BY_ITEM_ID
+                        es_so_nativo_pack = es_os_pack and OS_THEME_BY_ITEM_ID[iid] == so_nativo
+                        is_free = (price_c <= 0) or es_so_nativo_pack
                         is_owned = is_free or (iid in owned) or (cat == "pro_pass" and tier == "pro")
                         field = _cat_to_field.get(cat)
-                        is_eq = bool(field and self.usuario_activo_info.get(field) == iid)
+                        is_eq = (
+                            (obtener_perfil_so_activo() == OS_THEME_BY_ITEM_ID[iid])
+                            if es_os_pack
+                            else bool(field and self.usuario_activo_info.get(field) == iid)
+                        )
 
                         row = ctk.CTkFrame(
                             box_store_items,
@@ -1415,6 +1656,11 @@ class ModalesMixin:
                 self._post_ui(_apply)
 
             threading.Thread(target=_bg, daemon=True).start()
+
+        boton(
+            hdr_os, "Actualizar compras", _cargar_tienda_bg,
+            variante="util", icono="refresh", icono_size=13, width=148, height=26, font=font("caption")
+        ).pack(side="right")
 
         boton(
             st_hdr, "🔄 Actualizar", _cargar_tienda_bg,
@@ -1921,22 +2167,43 @@ class ModalesMixin:
         )
         btn_del_init.pack(anchor="w", padx=14, pady=(0, 6))
 
-    def modal_mis_tickets(self):
-        v = ctk.CTkToplevel(self)
-        estilizar_toplevel(v, self, "Centro de Flota y Reportes Privados", 820, 580)
+    def modal_mis_tickets(self, _usar_skeleton: bool = True):
+        from ui.workbench_shell import _EmbeddedViewHost
 
-        card = tarjeta(v)
-        card.pack(fill="both", expand=True, padx=16, pady=16)
+        if self._mostrar_vista_cacheada_en_workbench("tickets", "Mis Tickets Privados"):
+            return
+        if _usar_skeleton and self._workbench_activo():
+            self._ejecutar_con_skeleton(
+                "tickets",
+                lambda: self.modal_mis_tickets(_usar_skeleton=False),
+                titulo="Mis Tickets Privados",
+                subtitulo="Cargando centro de flota, reportes PDF y códigos QR…",
+            )
+            return
+
+        stage_host = self._montar_vista_en_workbench("tickets", "Mis Tickets Privados", cacheable=True)
+        if stage_host is not None:
+            v = _EmbeddedViewHost(self, stage_host)
+            card = tarjeta(stage_host)
+            card.pack(fill="both", expand=True, padx=2, pady=0)
+        else:
+            v = ctk.CTkToplevel(self)
+            estilizar_toplevel(v, self, "Centro de Flota y Reportes Privados", 820, 580)
+            card = tarjeta(v)
+            card.pack(fill="both", expand=True, padx=16, pady=16)
 
         dni = (self.dni_usuario_activo or "").strip()
         dni_mask = f"••••{dni[-4:]}" if len(dni) >= 4 else (dni or "SIN SESIÓN")
 
         enc = ctk.CTkFrame(card, fg_color="transparent")
         enc.pack(fill="x", padx=14, pady=(12, 4))
-        ctk.CTkLabel(
-            enc, text="🔒 Centro de Flota y Reportes Privados",
-            font=F_H2, text_color=P["texto"]
-        ).pack(side="left")
+        ic_tk = icono_ui("tickets", color=P["acento"], size=18)
+        lbl_tk = ctk.CTkLabel(
+            enc, text="  Centro de Flota y Reportes Privados", image=ic_tk, compound="left",
+            font=font("h2"), text_color=P["texto"]
+        )
+        lbl_tk._ic_ref = ic_tk
+        lbl_tk.pack(side="left")
         Badge(enc, f"Cuenta DNI {dni_mask}", tipo="ok" if dni else "warn").pack(side="right")
 
         lbl_resumen = ctk.CTkLabel(
@@ -2000,8 +2267,8 @@ class ModalesMixin:
                 if v1 != v2:
                     cambios_hw.append((lbl_hw, v1, v2))
 
-            vc = ctk.CTkToplevel(v)
-            estilizar_toplevel(vc, v, "Comparativa Antes vs. Después — IndiServ Analytica", 700, 520)
+            vc = ctk.CTkToplevel(self)
+            estilizar_toplevel(vc, self, "Comparativa Antes vs. Después — IndiServ Analytica", 700, 520)
             cc = tarjeta(vc)
             cc.pack(fill="both", expand=True, padx=14, pady=14)
 
@@ -2461,13 +2728,13 @@ class ModalesMixin:
         es_admin = str((getattr(self, "usuario_activo_info", {}) or {}).get("rol") or "").lower() == "admin"
         if es_admin:
             boton(
-                fila_b, "🍯 Alertas Honeytoken",
+                fila_b, "Alertas Honeytoken",
                 lambda: threading.Thread(target=_cargar_alertas, daemon=True).start(),
-                variante="ambar", width=175, height=32, font=F_SMALL
+                variante="ambar", icono="shield", icono_size=14, width=175, height=32, font=font("small_bold")
             ).pack(side="left", padx=6)
         boton(
             fila_b, "Cerrar", _cerrar_modal,
-            variante="neutro", width=110, height=32, font=F_SMALL
+            variante="neutro", width=110, height=32, font=font("small")
         ).pack(side="left", padx=6)
 
     def modal_sugerencias(self):
@@ -2479,26 +2746,30 @@ class ModalesMixin:
 
         enc = ctk.CTkFrame(card, fg_color="transparent")
         enc.pack(fill="x", padx=14, pady=(12, 2))
-        ctk.CTkLabel(enc, text="💡 Buzón Técnico de Soporte y Mejoras", font=F_H2, text_color=P["texto"]).pack(
-            side="left"
+        ic_fb = icono_ui("feedback", color=P["acento"], size=18)
+        lbl_fb = ctk.CTkLabel(
+            enc, text="  Buzón Técnico de Soporte y Mejoras", image=ic_fb, compound="left",
+            font=font("h2"), text_color=P["texto"]
         )
+        lbl_fb._ic_ref = ic_fb
+        lbl_fb.pack(side="left")
         Badge(enc, "Sync Supabase", tipo="info").pack(side="right")
 
         ctk.CTkLabel(
             card, text="Describa la observación, nuevo síntoma o mejora que desea registrar:",
-            font=F_SMALL, text_color=P["texto_sec"], anchor="w"
+            font=font("small"), text_color=P["texto_sec"], anchor="w"
         ).pack(fill="x", padx=14, pady=(2, 6))
 
         txt_sug = ctk.CTkTextbox(card, width=500, height=175, **estilo_textbox())
         txt_sug.pack(padx=14, pady=4, fill="both", expand=True)
 
-        lbl_estado = ctk.CTkLabel(card, text="", font=F_SMALL)
+        lbl_estado = ctk.CTkLabel(card, text="", font=font("small"))
         lbl_estado.pack(pady=4)
 
         def enviar_feedback():
             texto = txt_sug.get("0.0", "end").strip()
             if not texto:
-                lbl_estado.configure(text="⚠ Ingrese una descripción válida.", text_color=COLOR_ERR)
+                lbl_estado.configure(text="Ingrese una descripción válida.", text_color=P["rojo"])
                 return
 
             t_id = generate_secure_ticket_id(self.dni_usuario_activo, "SUG")
@@ -2513,14 +2784,14 @@ class ModalesMixin:
             threading.Thread(target=_subir, daemon=True).start()
 
             lbl_estado.configure(
-                text=f"✔ Sugerencia registrada y sincronizada. Ticket: {t_id}",
-                text_color=COLOR_OK
+                text=f"Sugerencia registrada y sincronizada. Ticket: {t_id}",
+                text_color=P["primario"]
             )
             txt_sug.delete("0.0", "end")
 
         fila_b = ctk.CTkFrame(card, fg_color="transparent")
         fila_b.pack(pady=(4, 12))
-        boton(fila_b, "Enviar Sugerencia", enviar_feedback, variante="primario", width=190, height=34).pack(
+        boton(fila_b, "Enviar Sugerencia", enviar_feedback, variante="primario", icono="check", icono_size=14, width=190, height=34).pack(
             side="left", padx=6
         )
         boton(fila_b, "Cerrar", v.destroy, variante="neutro", width=110, height=34).pack(

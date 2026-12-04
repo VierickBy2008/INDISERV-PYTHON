@@ -40,8 +40,12 @@ from core.ui_theme import (
     F_H2, F_H3, F_SMALL, F_CAPTION,
     Badge,
     BarraMetrica,
+    OsciloscopioTelemetria,
     TarjetaMetrica,
     boton,
+    estilizar_toplevel,
+    font,
+    obtener_perfil_so_activo,
     tarjeta,
     entrada,
     overline,
@@ -58,8 +62,9 @@ class DashboardMixin:
     """Mixin con el dashboard principal y las pestañas General, CPU/RAM, Gráficos, Discos y Red."""
 
     def pantalla_dashboard(self, forzar_reconstruccion: bool = False):
+        self._vista_activa_id = "dashboard"
         hw = self.hardware_detectado or {}
-        cache_key = (id(hw), self.dni_usuario_activo)
+        cache_key = (id(hw), self.dni_usuario_activo, obtener_perfil_so_activo())
         dash = getattr(self, "_dashboard_frame", None)
         if (
             not forzar_reconstruccion
@@ -69,8 +74,10 @@ class DashboardMixin:
             try:
                 if dash.winfo_exists():
                     self.limpiar_panel(mostrar_fondo=False, destruir_dashboard=False)
-                    dash.place(relx=0.5, rely=0.5, relwidth=0.96, relheight=0.94, anchor="center")
+                    dash.place(relx=0.5, rely=0.5, relwidth=1.0, relheight=1.0, anchor="center")
                     dash.lift()
+                    self.tabs_dashboard.set("General")
+                    self._cargar_tab_dashboard("General")
                     self._refrescar_avatar_topbar()
                     self._actualizar_texto_btn_fullscreen()
                     return
@@ -80,157 +87,70 @@ class DashboardMixin:
         self.limpiar_panel(mostrar_fondo=False, destruir_dashboard=True)
         score = calcular_health_score(hw)
         if score >= 80:
-            t_score, lbl_score = "ok", f"Salud Global: {score}/100 · Óptimo"
+            t_score, lbl_score = "ok", f"Salud {score}/100 · Óptimo"
         elif score >= 55:
-            t_score, lbl_score = "warn", f"Salud Global: {score}/100 · Atención"
+            t_score, lbl_score = "warn", f"Salud {score}/100 · Atención"
         else:
-            t_score, lbl_score = "err", f"Salud Global: {score}/100 · Crítico"
+            t_score, lbl_score = "err", f"Salud {score}/100 · Crítico"
 
-        frame = ctk.CTkFrame(
-            self, corner_radius=14,
-            fg_color=P["bg"], border_width=1, border_color=P["borde_fuerte"]
-        )
-        frame.place(relx=0.5, rely=0.5, relwidth=0.96, relheight=0.94, anchor="center")
+        frame = self._construir_shell_dashboard(hw, score, t_score, lbl_score)
         self._dashboard_frame = frame
         self._dashboard_cache_key = cache_key
 
-        topbar = ctk.CTkFrame(
-            frame, fg_color=P["surface"], corner_radius=11,
-            border_width=1, border_color=P["borde"]
-        )
-        topbar.pack(side="top", fill="x", padx=14, pady=(12, 8))
-
-        izq = ctk.CTkFrame(topbar, fg_color="transparent")
-        izq.pack(side="left", padx=14, pady=9)
-        fila_tit = ctk.CTkFrame(izq, fg_color="transparent")
-        fila_tit.pack(anchor="w")
-
-        self._lbl_topbar_avatar = ctk.CTkLabel(
-            fila_tit, text="", width=32, height=32, corner_radius=16,
-            fg_color=P["card_alt"], text_color=P["cian"], font=F_SMALL, cursor="hand2"
-        )
-        self._lbl_topbar_avatar.pack(side="left", padx=(0, 8))
-        self._lbl_topbar_avatar.bind("<Button-1>", lambda _e: self.modal_mi_cuenta())
-        self._refrescar_avatar_topbar()
-
-        ctk.CTkLabel(
-            fila_tit, text="●", font=("Segoe UI", 14), text_color=P["primario"]
-        ).pack(side="left", padx=(0, 7))
-        ctk.CTkLabel(
-            fila_tit, text="IndiServ Analytica",
-            font=F_H2, text_color=P["texto"]
-        ).pack(side="left")
-        Badge(fila_tit, f"ID {self.dni_usuario_activo or 'LOCAL'}", tipo="info").pack(
-            side="left", padx=(10, 0)
-        )
-        Badge(fila_tit, lbl_score, tipo=t_score).pack(side="left", padx=(6, 0))
-
-        der = ctk.CTkFrame(topbar, fg_color="transparent")
-        der.pack(side="right", padx=10, pady=9)
-        boton(der, "💾 Guardar Ticket", self._guardar_escaneo_manual,
-              variante="primario", width=122, height=32, font=F_SMALL).pack(side="left", padx=(0, 5))
-        boton(der, "👤 Mi Cuenta", self.modal_mi_cuenta,
-              variante="util", width=102, height=32, font=F_SMALL,
-              hover_border_color=P["primario"]).pack(side="left", padx=(0, 5))
-        self._btn_fullscreen = boton(
-            der, self._texto_btn_fullscreen(), self.alternar_pantalla_completa,
-            variante="util", width=124, height=32, font=F_SMALL
-        )
-        self._btn_fullscreen.pack(side="left", padx=(0, 5))
-        boton(der, "⟳ Re-escanear", self._reescanear_rapido,
-              variante="util", width=106, height=32, font=F_SMALL,
-              hover_border_color=P["cian"]).pack(side="left", padx=(0, 5))
-        boton(der, "Cerrar Sesión", self.cerrar_sesion,
-              variante="peligro", width=104, height=32, font=F_SMALL).pack(side="left")
-
-        # Empaquetar el Command Dock ANTES del Tabview con side="bottom" garantiza
-        # que nunca se recorte verticalmente en ninguna resolución ni en pantalla completa.
-        dock = ctk.CTkFrame(
-            frame, fg_color=P["surface"], corner_radius=12,
-            border_width=1, border_color=P["borde"]
-        )
-        dock.pack(side="bottom", fill="x", padx=14, pady=(6, 12))
-
-        fila1 = ctk.CTkFrame(dock, fg_color="transparent")
-        fila1.pack(fill="x", padx=12, pady=(10, 6))
-        for col in range(4):
-            fila1.grid_columnconfigure(col, weight=1, uniform="diag_primary")
-
-        boton(
-            fila1, "▶  Árbol de Diagnóstico", self.iniciar_diagnostico,
-            variante="primario", height=40, font=F_H3,
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        boton(
-            fila1, "◈  Diagnóstico Multisíntoma", self.pantalla_multisintoma,
-            variante="modulo", height=40, font=F_H3,
-            hover_border_color=P["cian"],
-        ).grid(row=0, column=1, sticky="ew", padx=6)
-        boton(
-            fila1, "✦  Buscador Asistido IA", self.pantalla_buscador,
-            variante="modulo", height=40, font=F_H3,
-            hover_border_color=P["azul_h"],
-        ).grid(row=0, column=2, sticky="ew", padx=6)
-        boton(
-            fila1, "⚡  Micro-Stress Test CPU", self.pantalla_stress_test,
-            variante="modulo", height=40, font=F_H3,
-            hover_border_color=P["violeta_h"],
-        ).grid(row=0, column=3, sticky="ew", padx=(6, 0))
-
-        ctk.CTkFrame(dock, height=1, fg_color=P["borde"]).pack(fill="x", padx=12, pady=(2, 6))
-
-        fila2 = ctk.CTkFrame(dock, fg_color="transparent")
-        fila2.pack(fill="x", padx=12, pady=(0, 10))
-        for col in range(5):
-            fila2.grid_columnconfigure(col, weight=1, uniform="diag_util")
-
-        boton(
-            fila2, "Mapa 2D Hardware",
-            lambda: self._abrir_mapa_desde_vista("", self.pantalla_dashboard),
-            variante="util", height=34, font=F_SMALL,
-            hover_border_color=P["ambar"],
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 5))
-        boton(
-            fila2, "Gemelo Digital 3D", self.abrir_visor_3d,
-            variante="util", height=34, font=F_SMALL,
-            hover_border_color=P["cian"],
-        ).grid(row=0, column=1, sticky="ew", padx=5)
-        boton(
-            fila2, "Mis Tickets Privados", self.modal_mis_tickets,
-            variante="util", height=34, font=F_SMALL,
-            hover_border_color=P["primario"],
-        ).grid(row=0, column=2, sticky="ew", padx=5)
-        boton(
-            fila2, "Sugerencias", self.modal_sugerencias,
-            variante="util", height=34, font=F_SMALL,
-            hover_border_color=P["borde_fuerte"],
-        ).grid(row=0, column=3, sticky="ew", padx=5)
-        boton(
-            fila2, "Privacidad y Legal", self.modal_politica_privacidad,
-            variante="util", height=34, font=F_SMALL,
-            hover_border_color=P["borde_fuerte"],
-        ).grid(row=0, column=4, sticky="ew", padx=(5, 0))
-
         self._hw_dashboard = hw
         self._tabs_cargadas: set[str] = set()
-        self.tabs_dashboard = ctk.CTkTabview(
-            frame, command=self._cargar_tab_dashboard_actual, **estilo_tabview()
-        )
-        self.tabs_dashboard.pack(side="top", fill="both", expand=True, pady=(0, 4), padx=14)
-
-        for nombre in ("General", "CPU / RAM", "Gráficos", "Discos", "Red", "Inicio & Respaldo", "IA & Mantenimiento"):
-            self.tabs_dashboard.add(nombre)
 
         # Renderizado diferido (lazy): solo construimos "General" al entrar y
-        # las demás pestañas se crean al primer clic para ahorrar >70% de widgets iniciales.
+        # las demás pestañas se pre-calientan en segundo plano o con Skeleton shimmer al clic.
         self._cargar_tab_dashboard("General")
+        self.tabs_dashboard.set("General", animar=True)
+        self._programar_precalentamiento_tabs()
+
+    def _programar_precalentamiento_tabs(self) -> None:
+        """Pre-construye silenciosamente las pestañas más usadas en ratos inactivos (sin congelar clics)."""
+        prev = getattr(self, "_prewarm_after_id", None)
+        if prev:
+            try:
+                self.after_cancel(prev)
+            except Exception:
+                pass
+            self._prewarm_after_id = None
+
+        cola = ["CPU / RAM", "Gráficos", "Discos", "Red", "IA & Mantenimiento", "Inicio & Respaldo"]
+
+        def _siguiente(idx: int = 0):
+            self._prewarm_after_id = None
+            if idx >= len(cola) or not self._workbench_activo():
+                return
+            tab_n = cola[idx]
+            if tab_n not in getattr(self, "_tabs_cargadas", set()):
+                try:
+                    self._cargar_tab_dashboard(tab_n)
+                except Exception:
+                    pass
+            if idx + 1 < len(cola) and self._workbench_activo():
+                self._prewarm_after_id = self.after(420, lambda i=idx + 1: _siguiente(i))
+
+        self._prewarm_after_id = self.after(950, lambda: _siguiente(0))
 
     def _ir_a_tab_dashboard(self, nombre_tab: str):
-        """Vuelve al dashboard y selecciona directamente la pestaña solicitada."""
-        if not hasattr(self, "tabs_dashboard") or not self.tabs_dashboard.winfo_exists():
+        """Selecciona la pestaña de telemetría: instantánea si ya existe, o Skeleton shimmer si se construye ahora."""
+        if not self._workbench_activo():
             self.pantalla_dashboard()
         try:
-            self.tabs_dashboard.set(nombre_tab)
-            self._cargar_tab_dashboard(nombre_tab)
+            if nombre_tab in getattr(self, "_tabs_cargadas", set()):
+                self.tabs_dashboard.set(nombre_tab, animar=True)
+                return
+            from ui.workbench_shell import WORKBENCH_TAB_BY_ID
+            meta = WORKBENCH_TAB_BY_ID.get(nombre_tab, {})
+            sub = meta.get("subtitle") or "Preparando sensores y métricas…"
+
+            def _construir_y_mostrar():
+                self._cargar_tab_dashboard(nombre_tab)
+                self.tabs_dashboard.set(nombre_tab, animar=True)
+
+            if not self._ejecutar_con_skeleton(nombre_tab, _construir_y_mostrar, subtitulo=sub):
+                _construir_y_mostrar()
         except Exception:
             pass
 
@@ -297,6 +217,7 @@ class DashboardMixin:
             toast(self, f"Ticket guardado en tu historial privado: {t_id}", tipo="ok")
 
     def _reescanear_rapido(self):
+        self._set_actividad_topbar(True)
         toast(self, "Actualizando telemetría de hardware del equipo en segundo plano…", tipo="info", duracion_ms=1800)
 
         def _bg():
@@ -304,7 +225,7 @@ class DashboardMixin:
                 self.hardware_detectado = LectorHardware.escanear_entorno()
             except Exception:
                 pass
-            self._post_ui(lambda: self.pantalla_dashboard(forzar_reconstruccion=True))
+            self._post_ui(lambda: (self._set_actividad_topbar(False), self.pantalla_dashboard(forzar_reconstruccion=True)))
 
         threading.Thread(target=_bg, daemon=True).start()
 
@@ -324,10 +245,10 @@ class DashboardMixin:
         f = ctk.CTkFrame(parent, fg_color="transparent")
         f.pack(fill="x", padx=12, pady=3)
         ctk.CTkLabel(
-            f, text=clave, font=F_SMALL, text_color=P["texto_dim"], width=155, anchor="w"
+            f, text=clave, font=font("small"), text_color=P["texto_dim"], width=155, anchor="w"
         ).pack(side="left")
         ctk.CTkLabel(
-            f, text=str(valor), font=("Segoe UI Semibold", 12),
+            f, text=str(valor), font=font("small_bold"),
             text_color=P["texto"], anchor="w"
         ).pack(side="left", fill="x", expand=True)
         if badge:
@@ -338,8 +259,12 @@ class DashboardMixin:
         refrig = _inferir_refrigeracion(hw)
         evidencias = EvaluadorTelemetria.evaluar(hw)
 
-        kpis = ctk.CTkFrame(tab, fg_color="transparent")
-        kpis.pack(fill="x", padx=8, pady=(6, 6))
+        scroll_gen = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroll_gen.pack(fill="both", expand=True, padx=0, pady=0)
+        habilitar_scroll_fluido(scroll_gen)
+
+        kpis = ctk.CTkFrame(scroll_gen, fg_color="transparent")
+        kpis.pack(fill="x", padx=2, pady=(0, 8))
         for col in range(4):
             kpis.grid_columnconfigure(col, weight=1, uniform="kpi")
 
@@ -347,19 +272,20 @@ class DashboardMixin:
             kpis, "SCORE DE SALUD", f"{score}/100",
             "Auditoría automática de subsistemas",
             color=color_por_umbral(100 - score, warn=20, err=45)
-        ).grid(row=0, column=0, padx=4, sticky="nsew")
+        ).grid(row=0, column=0, padx=(0, 5), sticky="nsew")
 
         TarjetaMetrica(
             kpis, "SISTEMA OPERATIVO", str(hw.get("so", "Desconocido")),
             f"Build {hw.get('so_build', 'N/A')} · Uptime {hw.get('uptime', 'N/A')}",
-            color=P["cian"]
-        ).grid(row=0, column=1, padx=4, sticky="nsew")
+            color=P["acento"]
+        ).grid(row=0, column=1, padx=5, sticky="nsew")
 
+        refrig_kpi = (refrig[:23].rstrip() + "…") if len(refrig) > 24 else refrig
         TarjetaMetrica(
-            kpis, "PERFIL TÉRMICO", refrig[:24],
+            kpis, "PERFIL TÉRMICO", refrig_kpi,
             f"CPU uso actual: {hw.get('uso_cpu_total', 0)}%",
             color=P["primario"]
-        ).grid(row=0, column=2, padx=4, sticky="nsew")
+        ).grid(row=0, column=2, padx=5, sticky="nsew")
 
         n_alertas = sum(1 for e in evidencias if e.get("nivel") in ("err", "warn"))
         n_tips = sum(1 for e in evidencias if e.get("nivel") == "info")
@@ -370,7 +296,7 @@ class DashboardMixin:
         elif n_tips > 0:
             kpi_alerta_val = f"{n_tips} sugerencia(s)"
             kpi_alerta_sub = "Sin fallas críticas (solo tips)"
-            kpi_alerta_col = P["cian"]
+            kpi_alerta_col = P["acento"]
         else:
             kpi_alerta_val = "0 anomalías"
             kpi_alerta_sub = "Telemetría en rango nominal"
@@ -380,17 +306,26 @@ class DashboardMixin:
             kpi_alerta_val,
             kpi_alerta_sub,
             color=kpi_alerta_col
-        ).grid(row=0, column=3, padx=4, sticky="nsew")
+        ).grid(row=0, column=3, padx=(5, 0), sticky="nsew")
 
-        cuerpo = ctk.CTkFrame(tab, fg_color="transparent")
-        cuerpo.pack(fill="both", expand=True, padx=8, pady=4)
+        cuerpo = ctk.CTkFrame(scroll_gen, fg_color="transparent")
+        cuerpo.pack(fill="both", expand=True, padx=2, pady=2)
         cuerpo.grid_columnconfigure(0, weight=3)
         cuerpo.grid_columnconfigure(1, weight=2)
         cuerpo.grid_rowconfigure(0, weight=1)
 
-        c_mb = tarjeta(cuerpo)
-        c_mb.grid(row=0, column=0, padx=(0, 6), sticky="nsew")
-        overline(c_mb, "Placa Base, Firmware BIOS y Entorno", color=P["cian"]).pack(
+        col_izq = ctk.CTkFrame(cuerpo, fg_color="transparent")
+        col_izq.grid(row=0, column=0, padx=(0, 6), sticky="nsew")
+
+        # Osciloscopio en vivo de carga CPU + RAM
+        osc = OsciloscopioTelemetria(col_izq, titulo="Osciloscopio en Vivo · Carga CPU y Memoria", alto=104)
+        osc.pack(fill="x", pady=(0, 8))
+        osc.iniciar(intervalo_ms=1000)
+        self._osciloscopio_general = osc
+
+        c_mb = tarjeta(col_izq)
+        c_mb.pack(fill="both", expand=True)
+        overline(c_mb, "Placa Base, Firmware BIOS y Entorno", color=P["acento"]).pack(
             anchor="w", padx=12, pady=(10, 6)
         )
         es_laptop = hw.get("tipo_equipo") == "laptop"
@@ -446,13 +381,13 @@ class DashboardMixin:
             if detalle_lic:
                 ctk.CTkLabel(
                     c_mb,
-                    text=f"ℹ {detalle_lic}",
-                    font=F_CAPTION,
+                    text=detalle_lic,
+                    font=font("caption"),
                     text_color=P["texto_dim"],
                     anchor="w",
                     wraplength=470,
                     justify="left",
-                ).pack(fill="x", padx=12, pady=(0, 6))
+                ).pack(fill="x", padx=12, pady=(0, 8))
 
         c_ev = tarjeta(cuerpo)
         c_ev.grid(row=0, column=1, padx=(6, 0), sticky="nsew")
@@ -466,13 +401,13 @@ class DashboardMixin:
         ).pack(fill="x", padx=12, pady=(2, 8))
 
         if not evidencias:
-            Badge(c_ev, "✔ Todos los indicadores dentro de parámetros normales", tipo="ok").pack(
+            Badge(c_ev, "Todos los indicadores dentro de parámetros normales", tipo="ok").pack(
                 anchor="w", padx=12, pady=4
             )
             ctk.CTkLabel(
                 c_ev,
                 text="Sin alertas activas en telemetría, S.M.A.R.T., eventos ni arranque.",
-                font=F_SMALL, text_color=P["texto_sec"], wraplength=320, justify="left"
+                font=font("small"), text_color=P["texto_sec"], wraplength=320, justify="left"
             ).pack(anchor="w", padx=12, pady=2)
         else:
             prio_lvl = {"err": 0, "warn": 1, "info": 2}
@@ -480,11 +415,11 @@ class DashboardMixin:
             for e in ev_ordenadas[:3]:
                 niv_e = str(e.get("nivel") or "info")
                 etq_e = "CRÍTICO" if niv_e == "err" else ("AVISO" if niv_e == "warn" else "TIP")
-                fila_e = ctk.CTkFrame(c_ev, fg_color=P["surface"], corner_radius=8)
+                fila_e = ctk.CTkFrame(c_ev, fg_color=P["surface"], corner_radius=6, border_width=1, border_color=P["borde"])
                 fila_e.pack(fill="x", padx=12, pady=3)
                 Badge(fila_e, etq_e, tipo=niv_e).pack(side="left", padx=8, pady=6)
                 ctk.CTkLabel(
-                    fila_e, text=e["texto"], font=F_SMALL, text_color=P["texto"],
+                    fila_e, text=e["texto"], font=font("small"), text_color=P["texto"],
                     wraplength=220, justify="left"
                 ).pack(side="left", padx=(0, 6), pady=6)
                 cods = e.get("codigos") or []
@@ -493,15 +428,15 @@ class DashboardMixin:
                     boton(
                         fila_e, "Diagnosticar",
                         lambda c=cod: self.ejecutar_diagnostico_directo(c),
-                        variante="ambar", width=88, height=26, font=F_CAPTION
+                        variante="ambar", width=90, height=26, font=font("caption")
                     ).pack(side="right", padx=6)
 
         # Resumen de Sensores Expertos (A/B/C/D/Arranque/Respaldo/Línea Base) + Auto-Diagnóstico Express (E)
         exp_box = ctk.CTkFrame(
-            c_ev, fg_color=P["card_alt"], corner_radius=8, border_width=1, border_color=P["borde"]
+            c_ev, fg_color=P["card_alt"], corner_radius=6, border_width=1, border_color=P["borde"]
         )
         exp_box.pack(fill="x", padx=12, pady=(8, 6))
-        overline(exp_box, "Sensores Expertos Activos", color=P["cian"]).pack(anchor="w", padx=10, pady=(6, 2))
+        overline(exp_box, "Sensores Expertos Activos", color=P["acento"]).pack(anchor="w", padx=10, pady=(6, 2))
 
         smart_s = str(hw.get("smart_estado") or "OK")
         evs_d = hw.get("eventos_criticos") if isinstance(hw.get("eventos_criticos"), dict) else {}
@@ -523,47 +458,41 @@ class DashboardMixin:
             f"Respaldo: {'OK' if (rst_d.get('ok') and not rst_d.get('alerta_sin_reciente')) else 'Revisar'}"
         )
         ctk.CTkLabel(
-            exp_box, text=resumen_lineas, font=F_CAPTION, text_color=P["texto_sec"],
-            anchor="w", justify="left", wraplength=330
+            exp_box, text=resumen_lineas, font=font("mono_small"), text_color=P["texto_sec"],
+            anchor="w", justify="left", wraplength=340
         ).pack(fill="x", padx=10, pady=(0, 4))
 
         if lb_d.get("resumen"):
             ctk.CTkLabel(
-                exp_box, text=f"📈 {lb_d['resumen']}", font=F_CAPTION, text_color=P["cian"],
-                anchor="w", justify="left", wraplength=330
+                exp_box, text=f"Línea base: {lb_d['resumen']}", font=font("caption"), text_color=P["acento"],
+                anchor="w", justify="left", wraplength=340
             ).pack(fill="x", padx=10, pady=(0, 6))
 
         btn_exp_row = ctk.CTkFrame(c_ev, fg_color="transparent")
-        btn_exp_row.pack(fill="x", padx=12, pady=(2, 10))
+        btn_exp_row.pack(fill="x", padx=12, pady=(4, 12))
         boton(
-            btn_exp_row, "⚡ Auto-Diagnóstico Express",
+            btn_exp_row, "Auto-Diagnóstico Express",
             lambda h=hw: self._abrir_modal_autodiagnostico_express(h),
-            variante="primario", width=200, height=32, font=F_SMALL
+            variante="primario", icono="bolt", icono_size=14, width=196, height=32, font=font("small_bold")
         ).pack(side="left", padx=(0, 6))
         boton(
-            btn_exp_row, "🚀 Inicio & Respaldo",
+            btn_exp_row, "Arranque y Respaldo",
             lambda: self._ir_a_tab_dashboard("Inicio & Respaldo"),
-            variante="azul", width=145, height=32, font=F_SMALL
+            variante="util", icono="startup", icono_size=14, width=162, height=32, font=font("small")
         ).pack(side="left")
 
-    def _abrir_modal_autodiagnostico_express(self, hw: dict):
+    def _abrir_modal_autodiagnostico_express(self, hw: dict | None = None):
         """Modal E: Auto-Diagnóstico Express con explicación causal paso a paso."""
+        hw = hw if hw is not None else (self.hardware_detectado or {})
         res = ejecutar_autodiagnostico_express(hw)
         win = ctk.CTkToplevel(self)
-        win.title("IndiServ Analytica — Auto-Diagnóstico Express por Evidencia")
-        win.geometry("720x560")
-        win.configure(fg_color=P["bg"])
-        win.transient(self)
-        try:
-            win.grab_set()
-        except Exception:
-            pass
+        estilizar_toplevel(win, self, "IndiServ Analytica — Auto-Diagnóstico Express por Evidencia", 720, 560, modal=True)
 
-        top = ctk.CTkFrame(win, fg_color=P["surface"], corner_radius=0)
+        top = ctk.CTkFrame(win, fg_color=P["header"], corner_radius=0)
         top.pack(fill="x")
         ctk.CTkLabel(
-            top, text="⚡ Auto-Diagnóstico Express — Inferencia Causal Automática",
-            font=F_H3, text_color=P["texto"], anchor="w"
+            top, text="Auto-Diagnóstico Express — Inferencia Causal Automática",
+            font=font("h3"), text_color=P["texto"], anchor="w"
         ).pack(side="left", padx=16, pady=12)
         Badge(
             top,
@@ -672,9 +601,9 @@ class DashboardMixin:
             else:
                 toast(self, out_rp.get("error", "No se pudo iniciar la creación del punto."), tipo="err")
 
-        boton(foot, "◈ Abrir en Matriz Multisíntoma", _ir_multisintoma, variante="primario", width=220, height=34, font=F_SMALL).pack(side="left", padx=(0, 6))
-        boton(foot, "🛡️ Crear Punto Restauración", _crear_rp, variante="ambar", width=200, height=34, font=F_SMALL).pack(side="left", padx=(0, 6))
-        boton(foot, "Cerrar", win.destroy, variante="neutro", width=95, height=34, font=F_SMALL).pack(side="right")
+        boton(foot, "Abrir en Matriz Multisíntoma", _ir_multisintoma, variante="primario", icono="multisymptom", icono_size=14, width=224, height=34, font=font("small_bold")).pack(side="left", padx=(0, 6))
+        boton(foot, "Crear Punto Restauración", _crear_rp, variante="ambar", icono="shield", icono_size=14, width=204, height=34, font=font("small_bold")).pack(side="left", padx=(0, 6))
+        boton(foot, "Cerrar", win.destroy, variante="neutro", width=95, height=34, font=font("small")).pack(side="right")
 
     def _tab_cpu_ram(self, tab, hw: dict):
         cont = ctk.CTkFrame(tab, fg_color="transparent")
@@ -723,7 +652,7 @@ class DashboardMixin:
             )
             overline(cell, label).pack(anchor="w", padx=8, pady=(4, 0))
             ctk.CTkLabel(
-                cell, text=str(valor or "N/D"), font=("Segoe UI Semibold", 11),
+                cell, text=str(valor or "N/D"), font=font("mono_bold"),
                 text_color=color_val, anchor="w"
             ).pack(fill="x", padx=8, pady=(0, 4))
 
@@ -858,7 +787,7 @@ class DashboardMixin:
             )
             overline(cell, label).pack(anchor="w", padx=8, pady=(4, 0))
             ctk.CTkLabel(
-                cell, text=str(valor), font=("Segoe UI Semibold", 11),
+                cell, text=str(valor), font=font("mono_bold"),
                 text_color=color_val, anchor="w"
             ).pack(fill="x", padx=8, pady=(0, 4))
 
@@ -1125,24 +1054,24 @@ class DashboardMixin:
         fila_acc = ctk.CTkFrame(card, fg_color="transparent")
         fila_acc.pack(fill="x", padx=14, pady=(6, 10))
         boton(
-            fila_acc, "🌐 Diagnosticar Red en Árbol (Rama #8)",
+            fila_acc, "Diagnosticar Red en Árbol (Rama #8)",
             lambda: self.seleccionar_sintoma(7),
-            variante="azul", width=260, height=32, font=F_SMALL
+            variante="azul", icono="tree", icono_size=14, width=264, height=32, font=font("small_bold")
         ).pack(side="left", padx=(0, 8))
         boton(
-            fila_acc, "🗺️ Ver Panel I/O en Mapa 2D",
+            fila_acc, "Ver Panel I/O en Mapa 2D",
             lambda: self._abrir_mapa_desde_vista("Adaptador de Red", self.pantalla_dashboard),
-            variante="neutro", width=220, height=32, font=F_SMALL
+            variante="neutro", icono="map2d", icono_size=14, width=220, height=32, font=font("small")
         ).pack(side="left", padx=(0, 8))
 
         # Diagnóstico profundo Wi-Fi & Comparador DNS (F)
         wnet = hw.get("wifi_dns") if isinstance(hw.get("wifi_dns"), dict) else {}
         if wnet.get("ok"):
             box_wf = ctk.CTkFrame(
-                card, fg_color=P["surface"], corner_radius=10, border_width=1, border_color=P["borde"]
+                card, fg_color=P["surface"], corner_radius=8, border_width=1, border_color=P["borde"]
             )
             box_wf.pack(fill="x", padx=14, pady=(2, 8))
-            overline(box_wf, "📶 Análisis Wi-Fi y Comparador DNS (Sistema vs 1.1.1.1 / 8.8.8.8)", color=P["primario"]).pack(
+            overline(box_wf, "Análisis Wi-Fi y Comparador DNS (Sistema vs 1.1.1.1 / 8.8.8.8)", color=P["primario"]).pack(
                 anchor="w", padx=12, pady=(8, 3)
             )
             wf = wnet.get("wifi") if isinstance(wnet.get("wifi"), dict) else {}
@@ -1161,27 +1090,27 @@ class DashboardMixin:
             dns_cf = f"{wnet['dns_cloudflare_ms']} ms" if wnet.get("dns_cloudflare_ms") is not None else "N/D"
             dns_gg = f"{wnet['dns_google_ms']} ms" if wnet.get("dns_google_ms") is not None else "N/D"
             dns_line = (
-                f"DNS → Sistema: {dns_sys}  ·  Cloudflare 1.1.1.1: {dns_cf}  ·  Google 8.8.8.8: {dns_gg}  ·  "
+                f"DNS -> Sistema: {dns_sys}  ·  Cloudflare 1.1.1.1: {dns_cf}  ·  Google 8.8.8.8: {dns_gg}  ·  "
                 f"Sugerido: {wnet.get('recomendacion_dns', 'Actual')}"
             )
             ctk.CTkLabel(
                 box_wf, text=wf_line + "\n" + dns_line,
-                font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=760
+                font=font("mono_small"), text_color=P["texto_sec"], anchor="w", justify="left", wraplength=760
             ).pack(fill="x", padx=12, pady=(0, 8))
 
         # Test de Velocidad de Internet estilo Ookla (Velocímetro en vivo + multi-flujo)
         box_net = ctk.CTkFrame(
-            card, fg_color=P["card_alt"], corner_radius=12, border_width=1, border_color=P["borde"]
+            card, fg_color=P["card_alt"], corner_radius=10, border_width=1, border_color=P["borde"]
         )
         box_net.pack(fill="x", padx=14, pady=(4, 14))
 
         hdr_net = ctk.CTkFrame(box_net, fg_color="transparent")
         hdr_net.pack(fill="x", padx=14, pady=(10, 4))
-        overline(hdr_net, "⚡ SPEEDTEST DE INTERNET · MOTOR MULTI-FLUJO (ESTILO OOKLA)", color=P["cian"]).pack(
+        overline(hdr_net, "SPEEDTEST DE INTERNET · MOTOR MULTI-FLUJO", color=P["acento"]).pack(
             side="left", fill="x", expand=True
         )
         lbl_net_srv = ctk.CTkLabel(
-            hdr_net, text="Servidor: Cloudflare Edge", font=F_CAPTION, text_color=P["texto_dim"]
+            hdr_net, text="Servidor: Cloudflare Edge", font=font("caption"), text_color=P["texto_dim"]
         )
         lbl_net_srv.pack(side="right")
 
@@ -1192,16 +1121,16 @@ class DashboardMixin:
             kpi_net.grid_columnconfigure(col_i, weight=1, uniform="netkpi")
 
         def _mk_net_kpi(col_idx: int, titulo: str, color: str):
-            f = ctk.CTkFrame(kpi_net, fg_color=P["surface"], corner_radius=8, border_width=1, border_color=P["borde"])
+            f = ctk.CTkFrame(kpi_net, fg_color=P["surface"], corner_radius=6, border_width=1, border_color=P["borde"])
             f.grid(row=0, column=col_idx, padx=3, sticky="ew")
-            ctk.CTkLabel(f, text=titulo, font=("Segoe UI", 9, "bold"), text_color=color).pack(pady=(5, 0))
-            val = ctk.CTkLabel(f, text="—", font=("Consolas", 14, "bold"), text_color=P["texto"])
+            ctk.CTkLabel(f, text=titulo, font=font("overline"), text_color=color).pack(pady=(5, 0))
+            val = ctk.CTkLabel(f, text="—", font=font("metric_mono"), text_color=P["texto"])
             val.pack(pady=(0, 5))
             return val
 
         lbl_kpi_ping = _mk_net_kpi(0, "PING (ms)", P["ambar"])
         lbl_kpi_jit = _mk_net_kpi(1, "JITTER (ms)", P["texto_sec"])
-        lbl_kpi_dl = _mk_net_kpi(2, "↓ BAJADA (Mbps)", P["cian"])
+        lbl_kpi_dl = _mk_net_kpi(2, "↓ BAJADA (Mbps)", P["acento"])
         lbl_kpi_ul = _mk_net_kpi(3, "↑ SUBIDA (Mbps)", P["violeta"])
 
         # Velocímetro semicircular estilo Ookla (escala logarítmica 0..1000 Mbps)
@@ -1236,22 +1165,22 @@ class DashboardMixin:
             start_deg = 210.0
             sweep_deg = 240.0
 
-            # Arco base (pista gris oscura)
+            # Arco base adaptado al tema SO
             cv_gauge.create_arc(
                 cx - r, cy - r, cx + r, cy + r,
                 start=start_deg, extent=-sweep_deg,
-                style=tk.ARC, outline="#1e293b", width=14
+                style=tk.ARC, outline=P["surface"], width=14
             )
 
             frac = _mbps_to_frac(mbps)
             if phase == "download":
-                arc_col = "#06b6d4"
+                arc_col = P["acento"]
             elif phase == "upload":
-                arc_col = "#a855f7"
+                arc_col = P["violeta"]
             elif phase == "done":
-                arc_col = "#10b981"
+                arc_col = P["primario"]
             else:
-                arc_col = "#38bdf8"
+                arc_col = P["acento"]
 
             if frac > 0.004:
                 cv_gauge.create_arc(
@@ -1260,7 +1189,7 @@ class DashboardMixin:
                     style=tk.ARC, outline=arc_col, width=14
                 )
 
-            # Marcas y etiquetas logarítmicas estilo Ookla
+            # Marcas y etiquetas logarítmicas
             for idx, tv in enumerate(_OOKLA_TICKS):
                 tf = idx / (len(_OOKLA_TICKS) - 1)
                 ang_rad = math.radians(start_deg - sweep_deg * tf)
@@ -1268,7 +1197,7 @@ class DashboardMixin:
                 y_lbl = cy - (r + 22) * math.sin(ang_rad)
                 cv_gauge.create_text(
                     x_lbl, y_lbl, text=str(tv),
-                    fill="#94a3b8", font=("Consolas", 8, "bold")
+                    fill=P["texto_dim"], font=font("mono_small")
                 )
 
             # Aguja dinámica
@@ -1276,16 +1205,16 @@ class DashboardMixin:
             nx = cx + (r - 16) * math.cos(needle_rad)
             ny = cy - (r - 16) * math.sin(needle_rad)
             cv_gauge.create_line(cx, cy, nx, ny, fill=arc_col, width=3, capstyle=tk.ROUND)
-            cv_gauge.create_oval(cx - 5, cy - 5, cx + 5, cy + 5, fill="#f8fafc", outline=arc_col, width=2)
+            cv_gauge.create_oval(cx - 5, cy - 5, cx + 5, cy + 5, fill=P["texto"], outline=arc_col, width=2)
 
             # Lectura digital central
             cv_gauge.create_text(
                 cx, cy + 28,
                 text=f"{mbps:.1f}" if mbps >= 100 else f"{mbps:.2f}",
-                fill="#f8fafc", font=("Consolas", 22, "bold")
+                fill=P["texto"], font=font("metric_lg")
             )
-            cv_gauge.create_text(cx, cy + 48, text="Mbps", fill="#94a3b8", font=("Segoe UI", 9, "bold"))
-            cv_gauge.create_text(cx, cy - 36, text=subtext, fill=arc_col, font=("Segoe UI", 8, "bold"))
+            cv_gauge.create_text(cx, cy + 48, text="Mbps", fill=P["texto_sec"], font=font("overline"))
+            cv_gauge.create_text(cx, cy - 36, text=subtext, fill=arc_col, font=font("overline"))
 
         _draw_ookla_gauge(0.0, "idle", "PULSA GO PARA MEDIR")
 
@@ -1401,14 +1330,14 @@ class DashboardMixin:
         card_rp.pack(fill="x", padx=6, pady=(4, 10))
         hdr_rp = ctk.CTkFrame(card_rp, fg_color="transparent")
         hdr_rp.pack(fill="x", padx=14, pady=(10, 4))
-        overline(hdr_rp, "🛡️ Puntos de Restauración Windows (Opción Manual + Recomendación)", color=P["cian"]).pack(
+        overline(hdr_rp, "Puntos de Restauración Windows (Opción Manual + Recomendación)", color=P["acento"]).pack(
             side="left", fill="x", expand=True
         )
         badge_rp = Badge(hdr_rp, "Consultando…", tipo="info")
         badge_rp.pack(side="right")
 
         lbl_rp_rec = ctk.CTkLabel(
-            card_rp, text="", font=F_SMALL, text_color=P["texto_sec"],
+            card_rp, text="", font=font("small"), text_color=P["texto_sec"],
             anchor="w", justify="left", wraplength=780
         )
         lbl_rp_rec.pack(fill="x", padx=14, pady=(2, 6))
@@ -1431,13 +1360,13 @@ class DashboardMixin:
             alerta = bool(data_rp.get("alerta_sin_reciente"))
             if not activa:
                 badge_rp.set("PROTECCIÓN APAGADA", tipo="err")
-                lbl_rp_rec.configure(text=f"⚠ {data_rp.get('recomendacion', '')}", text_color=P["rojo"])
+                lbl_rp_rec.configure(text=str(data_rp.get("recomendacion", "")), text_color=P["rojo"])
             elif alerta:
                 badge_rp.set("SIN RESPALDO RECIENTE", tipo="warn")
-                lbl_rp_rec.configure(text=f"💡 Recomendación: {data_rp.get('recomendacion', '')}", text_color=P["ambar"])
+                lbl_rp_rec.configure(text=f"Recomendación: {data_rp.get('recomendacion', '')}", text_color=P["ambar"])
             else:
                 badge_rp.set(f"{data_rp.get('total', 0)} PUNTO(S) OK", tipo="ok")
-                lbl_rp_rec.configure(text=f"✔ {data_rp.get('recomendacion', '')}", text_color=P["primario"])
+                lbl_rp_rec.configure(text=str(data_rp.get("recomendacion", "")), text_color=P["primario"])
 
             pts = data_rp.get("puntos") or []
             if not pts:
@@ -1494,10 +1423,10 @@ class DashboardMixin:
 
         btn_rp_row = ctk.CTkFrame(card_rp, fg_color="transparent")
         btn_rp_row.pack(fill="x", padx=14, pady=(0, 12))
-        boton(btn_rp_row, "🛡️ Crear Punto Ahora (UAC)", _accion_crear_rp, variante="primario", width=205, height=34, font=F_SMALL).pack(side="left", padx=(0, 6))
-        boton(btn_rp_row, "⚙️ Activar Protección C:", _accion_habilitar_rp, variante="azul", width=185, height=34, font=F_SMALL).pack(side="left", padx=(0, 6))
-        boton(btn_rp_row, "↺ Restaurar Sistema (Windows)", _accion_abrir_rstrui, variante="ambar", width=215, height=34, font=F_SMALL).pack(side="left", padx=(0, 6))
-        boton(btn_rp_row, "⟳ Actualizar", _refrescar_rp, variante="neutro", width=105, height=34, font=F_SMALL).pack(side="right")
+        boton(btn_rp_row, "Crear Punto Ahora (UAC)", _accion_crear_rp, variante="primario", icono="shield", icono_size=14, width=204, height=34, font=font("small_bold")).pack(side="left", padx=(0, 6))
+        boton(btn_rp_row, "Activar Protección C:", _accion_habilitar_rp, variante="azul", icono="maintenance", icono_size=14, width=185, height=34, font=font("small_bold")).pack(side="left", padx=(0, 6))
+        boton(btn_rp_row, "Restaurar Sistema (Windows)", _accion_abrir_rstrui, variante="ambar", icono="restore", icono_size=14, width=215, height=34, font=font("small_bold")).pack(side="left", padx=(0, 6))
+        boton(btn_rp_row, "Actualizar", _refrescar_rp, variante="neutro", icono="refresh", icono_size=14, width=110, height=34, font=font("small")).pack(side="right")
 
         _render_rp(hw.get("puntos_restauracion") if isinstance(hw.get("puntos_restauracion"), dict) else {"ok": False})
 
@@ -1506,7 +1435,7 @@ class DashboardMixin:
         card_arr.pack(fill="x", padx=6, pady=(0, 12))
         hdr_arr = ctk.CTkFrame(card_arr, fg_color="transparent")
         hdr_arr.pack(fill="x", padx=14, pady=(10, 4))
-        overline(hdr_arr, "🚀 Aplicaciones de Arranque (Control Seguro + Auditoría Firma Digital)", color=P["primario"]).pack(
+        overline(hdr_arr, "Aplicaciones de Arranque (Control Seguro + Auditoría de Firma Digital)", color=P["primario"]).pack(
             side="left", fill="x", expand=True
         )
         badge_arr_cnt = Badge(hdr_arr, "0 activas", tipo="info")
@@ -1534,7 +1463,8 @@ class DashboardMixin:
         box_arr_list.pack(fill="x", padx=14, pady=(0, 12))
 
         arr_state: dict = {
-            "data": hw.get("arranque_resumen") if isinstance(hw.get("arranque_resumen"), dict) else {"ok": False, "items": []}
+            "data": hw.get("arranque_resumen") if isinstance(hw.get("arranque_resumen"), dict) else {"ok": False, "items": []},
+            "limite": 12,
         }
 
         def _toggle_app_arranque(item_app: dict):
@@ -1601,7 +1531,7 @@ class DashboardMixin:
 
             badge_arr_cnt.set(f"{hab_n} / {len(items_all)} activas", tipo="warn" if hab_n > 8 else "info")
             badge_arr_risk.set(
-                f"🚨 {sosp_n} sospechosa(s)" if sosp_n > 0 else "✔ 0 sospechosas",
+                f"{sosp_n} sospechosa(s)" if sosp_n > 0 else "0 sospechosas",
                 tipo="err" if sosp_n > 0 else "ok",
             )
 
@@ -1627,7 +1557,8 @@ class DashboardMixin:
                 ).pack(fill="x", padx=10, pady=10)
                 return
 
-            for it in filtrados[:35]:
+            limite_actual = int(arr_state.get("limite") or 12)
+            for it in filtrados[:limite_actual]:
                 hab = bool(it.get("habilitada"))
                 riesgo = str(it.get("nivel_riesgo") or "seguro")
                 b_col = P["rojo"] if riesgo == "sospechoso" else (P["ambar"] if riesgo == "atencion" else P["borde"])
@@ -1650,14 +1581,14 @@ class DashboardMixin:
                 ).pack(side="left")
 
                 if riesgo == "sospechoso":
-                    Badge(top_l, "🚨 SOSPECHOSO (T1547)", tipo="err").pack(side="left", padx=(8, 0))
+                    Badge(top_l, "SOSPECHOSO (T1547)", tipo="err").pack(side="left", padx=(8, 0))
                 elif riesgo == "atencion":
-                    Badge(top_l, "⚠ SIN FIRMA", tipo="warn").pack(side="left", padx=(8, 0))
+                    Badge(top_l, "SIN FIRMA", tipo="warn").pack(side="left", padx=(8, 0))
                 else:
-                    Badge(top_l, "✔ FIRMADO", tipo="ok").pack(side="left", padx=(8, 0))
+                    Badge(top_l, "FIRMADO", tipo="ok").pack(side="left", padx=(8, 0))
 
                 if it.get("protegido_sistema"):
-                    Badge(top_l, "🛡️ SISTEMA", tipo="info").pack(side="left", padx=(6, 0))
+                    Badge(top_l, "SISTEMA", tipo="info").pack(side="left", padx=(6, 0))
 
                 sub_txt = (
                     f"{it.get('origen', '')}  ·  Editor: {it.get('publicador', 'Desconocido')}\n"
@@ -1678,6 +1609,21 @@ class DashboardMixin:
                     width=130, height=32, font=F_CAPTION,
                 ).pack(side="right", padx=10, pady=8)
 
+            restantes = len(filtrados) - limite_actual
+            if restantes > 0:
+                def _ver_mas():
+                    arr_state["limite"] = limite_actual + 25
+                    _render_arranque()
+
+                boton(
+                    box_arr_list,
+                    f"Mostrar más entradas ({restantes} restantes)",
+                    _ver_mas,
+                    variante="util",
+                    height=30,
+                    font=F_CAPTION,
+                ).pack(fill="x", padx=6, pady=(4, 6))
+
         def _reescanear_arranque():
             badge_arr_cnt.set("Escaneando…", tipo="info")
 
@@ -1689,8 +1635,18 @@ class DashboardMixin:
 
             threading.Thread(target=_bg, daemon=True).start()
 
+        _arr_debounce = {"id": None}
+
+        def _on_key_arr(*_):
+            if _arr_debounce["id"]:
+                try:
+                    self.after_cancel(_arr_debounce["id"])
+                except Exception:
+                    pass
+            _arr_debounce["id"] = self.after(140, _render_arranque)
+
         boton(bar_arr, "⟳ Re-escanear", _reescanear_arranque, variante="util", width=120, height=32, font=F_SMALL).pack(side="right")
-        entry_arr_q.bind("<KeyRelease>", _render_arranque)
+        entry_arr_q.bind("<KeyRelease>", _on_key_arr)
         _render_arranque()
 
     def _tab_ia_mantenimiento(self, tab, hw: dict):
@@ -1704,7 +1660,7 @@ class DashboardMixin:
         card_ia.pack(fill="x", padx=6, pady=(4, 8))
         hdr_ia = ctk.CTkFrame(card_ia, fg_color="transparent")
         hdr_ia.pack(fill="x", padx=14, pady=(10, 4))
-        overline(hdr_ia, "🤖 Auditoría Forense IA — Hardware PC / Laptop (Gemini + Heurística)", color=P["cian"]).pack(
+        overline(hdr_ia, "Auditoría Forense IA — Hardware PC / Laptop (Gemini + Heurística)", color=P["acento"]).pack(
             side="left", fill="x", expand=True
         )
         lbl_ia_badge = Badge(hdr_ia, "Listo", tipo="info")
@@ -1750,12 +1706,12 @@ class DashboardMixin:
                 def _apply():
                     if not box_ia.winfo_exists():
                         return
-                    btn_ia.configure(state="normal", text="🤖 Ejecutar Auditoría IA")
+                    btn_ia.configure(state="normal", text="Ejecutar Auditoría IA")
                     if res.get("error") or res.get("error_conexion"):
                         lbl_ia_badge.set("Error", tipo="err")
                         self._insertar_y_bloquear(
                             box_ia,
-                            f"✖ {res.get('error') or res.get('error_conexion')}"
+                            f"Error: {res.get('error') or res.get('error_conexion')}"
                         )
                         return
                     verd = str(res.get("veredicto") or "Auditado")
@@ -1785,15 +1741,15 @@ class DashboardMixin:
         fila_ia = ctk.CTkFrame(card_ia, fg_color="transparent")
         fila_ia.pack(fill="x", padx=14, pady=(0, 10))
         btn_ia = boton(
-            fila_ia, "🤖 Ejecutar Auditoría IA", _correr_auditoria_ia,
-            variante="primario", width=210, height=34, font=F_SMALL
+            fila_ia, "Ejecutar Auditoría IA", _correr_auditoria_ia,
+            variante="primario", icono="ai_search", icono_size=14, width=210, height=34, font=font("small_bold")
         )
         btn_ia.pack(side="left")
 
         # 2. ASISTENTE DE UPGRADES DETERMINISTA
         card_up = tarjeta(scroll)
         card_up.pack(fill="x", padx=6, pady=(0, 8))
-        overline(card_up, "📈 Asistente de Upgrades Determinista (Basado en Telemetría Real)", color=P["primario"]).pack(
+        overline(card_up, "Asistente de Upgrades Determinista (Basado en Telemetría Real)", color=P["primario"]).pack(
             anchor="w", padx=14, pady=(10, 6)
         )
         hw_norm_up = {
@@ -1846,13 +1802,13 @@ class DashboardMixin:
 
         card_clean = tarjeta(fila_herr)
         card_clean.grid(row=0, column=0, padx=(0, 5), sticky="nsew")
-        overline(card_clean, "🧹 Limpiador Seguro (Solo %TEMP% Usuario)", color=P["ambar"]).pack(
+        overline(card_clean, "Limpiador Seguro (Solo %TEMP% Usuario)", color=P["ambar"]).pack(
             anchor="w", padx=12, pady=(10, 4)
         )
         lbl_clean_res = ctk.CTkLabel(
             card_clean,
             text="Escanea únicamente directorios temporales de usuario (rechaza symlinks y rutas de sistema).",
-            font=F_CAPTION, text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
+            font=font("caption"), text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
         )
         lbl_clean_res.pack(fill="x", padx=12, pady=(0, 8))
 
@@ -1863,7 +1819,7 @@ class DashboardMixin:
                 res = escanear_temporales_seguros()
                 self._post_ui(lambda: lbl_clean_res.winfo_exists() and lbl_clean_res.configure(
                     text=f"Detectados {res['archivos']} archivo(s) temporales (~{res['mb']:.2f} MB) en rutas seguras de usuario.",
-                    text_color=P["cian"],
+                    text_color=P["acento"],
                 ))
 
             threading.Thread(target=_bg, daemon=True).start()
@@ -1878,9 +1834,9 @@ class DashboardMixin:
                 def _apply():
                     if not lbl_clean_res.winfo_exists():
                         return
-                    btn_clean_go.configure(state="normal", text="🧹 Limpiar Temporales")
+                    btn_clean_go.configure(state="normal", text="Limpiar Temporales")
                     lbl_clean_res.configure(
-                        text=f"✔ Liberados {res['mb_liberados']:.2f} MB ({res['eliminados']} borrados, {res['omitidos']} omitidos/en uso).",
+                        text=f"Liberados {res['mb_liberados']:.2f} MB ({res['eliminados']} borrados, {res['omitidos']} omitidos/en uso).",
                         text_color=P["primario"],
                     )
 
@@ -1890,23 +1846,23 @@ class DashboardMixin:
 
         btn_c_row = ctk.CTkFrame(card_clean, fg_color="transparent")
         btn_c_row.pack(fill="x", padx=12, pady=(0, 10))
-        boton(btn_c_row, "🔍 Escanear", _escanear_temp, variante="neutro", width=115, height=32, font=F_SMALL).pack(
+        boton(btn_c_row, "Escanear", _escanear_temp, variante="neutro", icono="search", icono_size=14, width=116, height=32, font=font("small")).pack(
             side="left", padx=(0, 6)
         )
         btn_clean_go = boton(
-            btn_c_row, "🧹 Limpiar Temporales", _limpiar_temp, variante="primario", width=165, height=32, font=F_SMALL
+            btn_c_row, "Limpiar Temporales", _limpiar_temp, variante="primario", icono="maintenance", icono_size=14, width=170, height=32, font=font("small_bold")
         )
         btn_clean_go.pack(side="left")
 
         card_bench = tarjeta(fila_herr)
         card_bench.grid(row=0, column=1, padx=(5, 0), sticky="nsew")
-        overline(card_bench, "⚡ Benchmark Rápido de Disco (32 MB)", color=P["violeta"]).pack(
+        overline(card_bench, "Benchmark Rápido de Disco (32 MB)", color=P["violeta"]).pack(
             anchor="w", padx=12, pady=(10, 4)
         )
         lbl_bench_res = ctk.CTkLabel(
             card_bench,
             text="Mide velocidad secuencial real de escritura (con fsync) y lectura, eliminando el archivo temporal al finalizar.",
-            font=F_CAPTION, text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
+            font=font("caption"), text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
         )
         lbl_bench_res.pack(fill="x", padx=12, pady=(0, 8))
 
@@ -1920,15 +1876,15 @@ class DashboardMixin:
                 def _apply():
                     if not lbl_bench_res.winfo_exists():
                         return
-                    btn_bench_go.configure(state="normal", text="⚡ Medir Velocidad Disco")
+                    btn_bench_go.configure(state="normal", text="Medir Velocidad Disco")
                     if res.get("ok"):
                         lbl_bench_res.configure(
-                            text=f"✔ Escritura: {res['write_mb_s']} MB/s  ·  Lectura: {res['read_mb_s']} MB/s\n"
+                            text=f"Escritura: {res['write_mb_s']} MB/s  ·  Lectura: {res['read_mb_s']} MB/s\n"
                                  f"Perfil: {res['perfil']} (temporal eliminado).",
                             text_color=P["primario"],
                         )
                     else:
-                        lbl_bench_res.configure(text=f"✖ {res.get('error', 'Error en benchmark')}", text_color=P["rojo"])
+                        lbl_bench_res.configure(text=f"Error: {res.get('error', 'Error en benchmark')}", text_color=P["rojo"])
 
                 self._post_ui(_apply)
 
@@ -1937,7 +1893,7 @@ class DashboardMixin:
         btn_b_row = ctk.CTkFrame(card_bench, fg_color="transparent")
         btn_b_row.pack(fill="x", padx=12, pady=(0, 10))
         btn_bench_go = boton(
-            btn_b_row, "⚡ Medir Velocidad Disco", _correr_bench, variante="azul", width=190, height=32, font=F_SMALL
+            btn_b_row, "Medir Velocidad Disco", _correr_bench, variante="azul", icono="disk", icono_size=14, width=192, height=32, font=font("small_bold")
         )
         btn_bench_go.pack(side="left")
 
@@ -1949,7 +1905,7 @@ class DashboardMixin:
 
         card_int = tarjeta(fila_exp2)
         card_int.grid(row=0, column=0, padx=(0, 5), sticky="nsew")
-        overline(card_int, "🩺 Integridad Windows (DISM / SFC) & Drivers PnP", color=P["cian"]).pack(
+        overline(card_int, "Integridad Windows (DISM / SFC) & Drivers PnP", color=P["acento"]).pack(
             anchor="w", padx=12, pady=(10, 4)
         )
         pnp_d = hw.get("pnp_reinicio") if isinstance(hw.get("pnp_reinicio"), dict) else {}
@@ -1962,13 +1918,13 @@ class DashboardMixin:
             pnp_txt += f"\nÚltimo dispositivo: {pnp_errs[0].get('nombre', '')} ({pnp_errs[0].get('detalle', '')})"
         lbl_int_res = ctk.CTkLabel(
             card_int, text=pnp_txt + "\nVerifica salud del almacén de componentes sin modificar archivos.",
-            font=F_CAPTION, text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
+            font=font("caption"), text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
         )
         lbl_int_res.pack(fill="x", padx=12, pady=(0, 8))
 
         def _check_dism_ro():
             btn_dism_ro.configure(state="disabled", text="Verificando DISM…")
-            lbl_int_res.configure(text="Consultando DISM /CheckHealth (solo lectura)…", text_color=P["cian"])
+            lbl_int_res.configure(text="Consultando DISM /CheckHealth (solo lectura)…", text_color=P["acento"])
 
             def _bg():
                 res_d = verificar_integridad_windows()
@@ -1976,7 +1932,7 @@ class DashboardMixin:
                 def _apply():
                     if not lbl_int_res.winfo_exists():
                         return
-                    btn_dism_ro.configure(state="normal", text="🔍 DISM /CheckHealth")
+                    btn_dism_ro.configure(state="normal", text="DISM /CheckHealth")
                     col_d = P["primario"] if res_d.get("sano") else (P["ambar"] if res_d.get("requiere_uac") else P["rojo"])
                     lbl_int_res.configure(text=f"{res_d.get('estado', '')}: {res_d.get('detalle', '')}", text_color=col_d)
 
@@ -1988,21 +1944,21 @@ class DashboardMixin:
             res_u = ejecutar_auditoria_integridad_elevada()
             if res_u.get("ok"):
                 lbl_int_res.configure(
-                    text="✔ Consola elevada abierta ejecutando DISM /CheckHealth + SFC /verifyonly (solo lectura).",
+                    text="Consola elevada abierta ejecutando DISM /CheckHealth + SFC /verifyonly (solo lectura).",
                     text_color=P["primario"],
                 )
             else:
-                lbl_int_res.configure(text=f"✖ {res_u.get('error', 'Cancelado')}", text_color=P["rojo"])
+                lbl_int_res.configure(text=f"Error: {res_u.get('error', 'Cancelado')}", text_color=P["rojo"])
 
         btn_int_row = ctk.CTkFrame(card_int, fg_color="transparent")
         btn_int_row.pack(fill="x", padx=12, pady=(0, 10))
-        btn_dism_ro = boton(btn_int_row, "🔍 DISM /CheckHealth", _check_dism_ro, variante="neutro", width=155, height=32, font=F_CAPTION)
+        btn_dism_ro = boton(btn_int_row, "DISM /CheckHealth", _check_dism_ro, variante="neutro", icono="search", icono_size=13, width=155, height=32, font=font("caption"))
         btn_dism_ro.pack(side="left", padx=(0, 6))
-        boton(btn_int_row, "🛡️ DISM + SFC (UAC)", _audit_sfc_uac, variante="azul", width=155, height=32, font=F_CAPTION).pack(side="left")
+        boton(btn_int_row, "DISM + SFC (UAC)", _audit_sfc_uac, variante="azul", icono="shield", icono_size=13, width=155, height=32, font=font("caption")).pack(side="left")
 
         card_evs = tarjeta(fila_exp2)
         card_evs.grid(row=0, column=1, padx=(5, 0), sticky="nsew")
-        overline(card_evs, "📜 Forense Eventos (14 días) & Línea Base Local", color=P["ambar"]).pack(
+        overline(card_evs, "Forense de Eventos (14 días) & Línea Base Local", color=P["ambar"]).pack(
             anchor="w", padx=12, pady=(10, 4)
         )
         evs_d = hw.get("eventos_criticos") if isinstance(hw.get("eventos_criticos"), dict) else {}
@@ -2013,18 +1969,18 @@ class DashboardMixin:
             f"Minidumps: {evs_d.get('minidumps_recientes', 0)}"
         )
         ev_lista = evs_d.get("eventos") or []
-        ult_ev = f"\nÚltimo: [{ev_lista[0]['fecha']}] {ev_lista[0]['tipo']}" if ev_lista else "\n✔ Sin eventos críticos registrados en 14 días."
-        lb_txt = f"\n📈 {lb_d.get('resumen', '')}" if lb_d.get("resumen") else ""
+        ult_ev = f"\nÚltimo: [{ev_lista[0]['fecha']}] {ev_lista[0]['tipo']}" if ev_lista else "\nSin eventos críticos registrados en 14 días."
+        lb_txt = f"\nLínea base: {lb_d.get('resumen', '')}" if lb_d.get("resumen") else ""
         ctk.CTkLabel(
             card_evs, text=evs_resumen + ult_ev + lb_txt,
-            font=F_CAPTION, text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
+            font=font("mono_small"), text_color=P["texto_sec"], wraplength=380, justify="left", anchor="w"
         ).pack(fill="x", padx=12, pady=(0, 8))
         btn_ev_row = ctk.CTkFrame(card_evs, fg_color="transparent")
         btn_ev_row.pack(fill="x", padx=12, pady=(0, 10))
         boton(
-            btn_ev_row, "⚡ Abrir Auto-Diagnóstico Express",
+            btn_ev_row, "Abrir Auto-Diagnóstico Express",
             lambda h=hw: self._abrir_modal_autodiagnostico_express(h),
-            variante="primario", width=230, height=32, font=F_CAPTION
+            variante="primario", icono="bolt", icono_size=13, width=230, height=32, font=font("caption")
         ).pack(side="left")
 
         # 4. ASISTENTE BIOS / UEFI & VIRTUALIZACIÓN (CON 3 ADVERTENCIAS FUNDAMENTADAS)
@@ -2034,7 +1990,7 @@ class DashboardMixin:
 
         hdr_bios = ctk.CTkFrame(card_bios, fg_color="transparent")
         hdr_bios.pack(fill="x", padx=14, pady=(12, 4))
-        overline(hdr_bios, "🛡️ Asistente BIOS / UEFI & Virtualización", color=P["cian"]).pack(
+        overline(hdr_bios, "Asistente BIOS / UEFI & Virtualización", color=P["acento"]).pack(
             side="left", fill="x", expand=True
         )
         Badge(
@@ -2054,22 +2010,22 @@ class DashboardMixin:
                 f"Placa detectada: {guia_bios['mb_vendor']} (BIOS {guia_bios['bios_version']})  ·  "
                 f"Procesador: {guia_bios['cpu_vendor']}  ·  Tecla manual: {guia_bios['tecla_bios']}"
             ),
-            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=780
+            font=font("caption"), text_color=P["texto_sec"], anchor="w", justify="left", wraplength=780
         ).pack(fill="x", padx=14, pady=(2, 6))
 
         box_rutas = ctk.CTkFrame(
-            card_bios, fg_color=P["card_alt"], corner_radius=8, border_width=1, border_color=P["borde"]
+            card_bios, fg_color=P["card_alt"], corner_radius=6, border_width=1, border_color=P["borde"]
         )
         box_rutas.pack(fill="x", padx=14, pady=(0, 8))
         ctk.CTkLabel(
             box_rutas,
-            text=f"🔹 Ruta Virtualización (VT-x / AMD-V):  {guia_bios['ruta_virt']}",
-            font=F_SMALL, text_color=P["texto"], anchor="w", justify="left", wraplength=750
+            text=f"Ruta Virtualización (VT-x / AMD-V):  {guia_bios['ruta_virt']}",
+            font=font("mono_small"), text_color=P["texto"], anchor="w", justify="left", wraplength=750
         ).pack(fill="x", padx=12, pady=(8, 2))
         ctk.CTkLabel(
             box_rutas,
-            text=f"🔹 Ruta RAM XMP / DOCP / EXPO:  {guia_bios['ruta_xmp']}",
-            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=750
+            text=f"Ruta RAM XMP / DOCP / EXPO:  {guia_bios['ruta_xmp']}",
+            font=font("mono_small"), text_color=P["texto_sec"], anchor="w", justify="left", wraplength=750
         ).pack(fill="x", padx=12, pady=(0, 8))
 
         lbl_bios_msg = ctk.CTkLabel(
@@ -2078,7 +2034,7 @@ class DashboardMixin:
                 "Por seguridad de hardware, Windows no permite encender VT-x/AMD-V sin entrar a la BIOS. "
                 "Puedes saltar directo a la BIOS tras leer 3 advertencias de seguridad, o activar el módulo de Windows (WSL2/VM) sin entrar a la BIOS."
             ),
-            font=F_CAPTION, text_color=P["texto_sec"], anchor="w", justify="left", wraplength=780
+            font=font("caption"), text_color=P["texto_sec"], anchor="w", justify="left", wraplength=780
         )
         lbl_bios_msg.pack(fill="x", padx=14, pady=(0, 8))
 
@@ -2097,25 +2053,17 @@ class DashboardMixin:
             paso_idx = [0]
 
             win = ctk.CTkToplevel(self)
-            win.title("IndiServ Analytica — Advertencias de Seguridad antes de BIOS/UEFI")
-            win.geometry("620x470")
-            win.resizable(False, False)
-            win.configure(fg_color=P["bg"])
-            win.transient(self)
-            try:
-                win.grab_set()
-            except Exception:
-                pass
+            estilizar_toplevel(win, self, "IndiServ Analytica — Advertencias de Seguridad antes de BIOS/UEFI", 620, 470, modal=True)
 
             # Cabecera con indicador de progreso (1/3, 2/3, 3/3)
-            top_w = ctk.CTkFrame(win, fg_color=P["surface"], corner_radius=0)
+            top_w = ctk.CTkFrame(win, fg_color=P["header"], corner_radius=0)
             top_w.pack(fill="x")
             lbl_step_badge = ctk.CTkLabel(
-                top_w, text="⚠️ ADVERTENCIA 1 DE 3", font=("Segoe UI", 11, "bold"), text_color=P["ambar"]
+                top_w, text="ADVERTENCIA 1 DE 3", font=font("overline"), text_color=P["ambar"]
             )
             lbl_step_badge.pack(anchor="w", padx=18, pady=(12, 2))
             lbl_step_title = ctk.CTkLabel(
-                top_w, text="", font=F_H3, text_color=P["texto"], anchor="w", wraplength=580, justify="left"
+                top_w, text="", font=font("h3"), text_color=P["texto"], anchor="w", wraplength=580, justify="left"
             )
             lbl_step_title.pack(fill="x", padx=18, pady=(0, 10))
 
@@ -2123,18 +2071,18 @@ class DashboardMixin:
             prog_bar.pack(fill="x", padx=18, pady=(10, 6))
 
             body_w = ctk.CTkFrame(
-                win, fg_color=P["card"], corner_radius=10, border_width=1, border_color=P["borde_fuerte"]
+                win, fg_color=P["card"], corner_radius=8, border_width=1, border_color=P["borde_fuerte"]
             )
             body_w.pack(fill="both", expand=True, padx=18, pady=6)
 
             lbl_resumen = ctk.CTkLabel(
-                body_w, text="", font=("Segoe UI", 12, "bold"), text_color=P["cian"],
+                body_w, text="", font=font("small_bold"), text_color=P["acento"],
                 anchor="w", justify="left", wraplength=545
             )
             lbl_resumen.pack(fill="x", padx=14, pady=(12, 6))
 
             lbl_fund = ctk.CTkLabel(
-                body_w, text="", font=F_SMALL, text_color=P["texto_sec"],
+                body_w, text="", font=font("small"), text_color=P["texto_sec"],
                 anchor="w", justify="left", wraplength=545
             )
             lbl_fund.pack(fill="x", padx=14, pady=(0, 10))
@@ -2144,7 +2092,7 @@ class DashboardMixin:
                 body_w,
                 text="Confirmo que cerré mis archivos, entendí las 3 advertencias y deseo reiniciar directo a la BIOS.",
                 variable=var_acepto,
-                font=F_CAPTION,
+                font=font("caption"),
                 text_color=P["texto"],
                 fg_color=P["primario"],
                 hover_color=P["primario_h"],
@@ -2164,7 +2112,7 @@ class DashboardMixin:
                 adv = advertencias[idx]
                 es_ultimo = idx == len(advertencias) - 1
                 col_step = P["rojo"] if es_ultimo else P["ambar"]
-                lbl_step_badge.configure(text=f"⚠️ ADVERTENCIA {adv['paso']} DE {adv['total']}", text_color=col_step)
+                lbl_step_badge.configure(text=f"ADVERTENCIA {adv['paso']} DE {adv['total']}", text_color=col_step)
                 lbl_step_title.configure(text=adv["titulo"])
                 prog_bar.configure(progress_color=col_step)
                 prog_bar.set(adv["paso"] / adv["total"])
@@ -2195,21 +2143,21 @@ class DashboardMixin:
                 res_fw = reiniciar_a_bios_uefi()
                 if res_fw.get("ok"):
                     lbl_bios_msg.configure(
-                        text="✔ Reinicio directo a BIOS/UEFI programado. Windows se reiniciará ahora.",
+                        text="Reinicio directo a BIOS/UEFI programado. Windows se reiniciará ahora.",
                         text_color=P["primario"],
                     )
                 else:
                     lbl_bios_msg.configure(
-                        text=f"✖ {res_fw.get('error', 'No se pudo iniciar el reinicio a UEFI.')}",
+                        text=f"Error: {res_fw.get('error', 'No se pudo iniciar el reinicio a UEFI.')}",
                         text_color=P["rojo"],
                     )
 
-            boton(foot_w, "Cancelar", win.destroy, variante="neutro", width=95, height=34, font=F_SMALL).pack(
+            boton(foot_w, "Cancelar", win.destroy, variante="neutro", width=95, height=34, font=font("small")).pack(
                 side="left"
             )
-            btn_prev = boton(foot_w, "← Atrás", _ir_atras, variante="neutro", width=95, height=34, font=F_SMALL)
+            btn_prev = boton(foot_w, "Atrás", _ir_atras, variante="neutro", icono="back", icono_size=13, width=95, height=34, font=font("small"))
             btn_prev.pack(side="left", padx=(8, 0))
-            btn_next = boton(foot_w, "", _ir_siguiente, variante="ambar", width=360, height=34, font=F_SMALL)
+            btn_next = boton(foot_w, "", _ir_siguiente, variante="ambar", width=360, height=34, font=font("small_bold"))
             btn_next.pack(side="right")
 
             _render_paso()
@@ -2218,12 +2166,12 @@ class DashboardMixin:
             res_vm = activar_virtualizacion_windows()
             if res_vm.get("ok"):
                 lbl_bios_msg.configure(
-                    text="✔ Consola elevada abierta para habilitar VirtualMachinePlatform + WSL2 en Windows (sin entrar a la BIOS).",
+                    text="Consola elevada abierta para habilitar VirtualMachinePlatform + WSL2 en Windows (sin entrar a la BIOS).",
                     text_color=P["primario"],
                 )
             else:
                 lbl_bios_msg.configure(
-                    text=f"✖ {res_vm.get('error', 'No se pudo activar la virtualización de Windows.')}",
+                    text=f"Error: {res_vm.get('error', 'No se pudo activar la virtualización de Windows.')}",
                     text_color=P["rojo"],
                 )
 
@@ -2231,12 +2179,12 @@ class DashboardMixin:
             out_rp = crear_punto_restauracion("IndiServ_Pre_BIOS_DISM")
             if out_rp.get("ok"):
                 lbl_bios_msg.configure(
-                    text="✔ Consola elevada abierta para crear un Punto de Restauración antes de aplicar cambios.",
+                    text="Consola elevada abierta para crear un Punto de Restauración antes de aplicar cambios.",
                     text_color=P["primario"],
                 )
             else:
                 lbl_bios_msg.configure(
-                    text=f"✖ {out_rp.get('error', 'No se pudo crear el punto de restauración.')}",
+                    text=f"Error: {out_rp.get('error', 'No se pudo crear el punto de restauración.')}",
                     text_color=P["rojo"],
                 )
 
@@ -2244,19 +2192,19 @@ class DashboardMixin:
         btn_bios_row.pack(fill="x", padx=14, pady=(0, 12))
         boton(
             btn_bios_row,
-            "🛡️ Reiniciar a BIOS / UEFI (3 avisos)",
+            "Reiniciar a BIOS / UEFI (3 avisos)",
             _abrir_modal_advertencias_bios,
-            variante="ambar", width=265, height=34, font=F_SMALL,
+            variante="ambar", icono="bios", icono_size=14, width=265, height=34, font=font("small_bold"),
         ).pack(side="left", padx=(0, 6))
         boton(
             btn_bios_row,
-            "⚙️ Virtualización Windows (DISM)",
+            "Virtualización Windows (DISM)",
             _activar_vm_windows,
-            variante="azul", width=240, height=34, font=F_SMALL,
+            variante="azul", icono="maintenance", icono_size=14, width=240, height=34, font=font("small_bold"),
         ).pack(side="left", padx=(0, 6))
         boton(
             btn_bios_row,
-            "💾 Punto Restauración Previo",
+            "Punto Restauración Previo",
             _crear_rp_previo_bios,
-            variante="primario", width=215, height=34, font=F_SMALL,
+            variante="primario", icono="save", icono_size=14, width=215, height=34, font=font("small_bold"),
         ).pack(side="left")

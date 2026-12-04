@@ -20,3 +20,6 @@ historial_local.txt
 # IDE y logs locales
 .idea/
 .rsc/auto-update.log
+
+# Respaldos locales de seguridad
+backups/
