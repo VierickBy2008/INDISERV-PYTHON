@@ -23,3 +23,5 @@ historial_local.txt
 
 # Respaldos locales de seguridad
 backups/
+web_ui/node_modules/
+web_ui/dist/

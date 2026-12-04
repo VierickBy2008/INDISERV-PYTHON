@@ -52,7 +52,12 @@ HIDDEN_IMPORTS = [
     "ui.diagnostico_views",
     "ui.modales",
     "ui.stress_y_arbol",
+    "ui.webview_bridge",
+    "ui.webview_app",
     # Librerías de terceros y stdlib usadas dentro de los .pyd/.so
+    "webview",
+    "bottle",
+    "proxy_tools",
     "customtkinter",
     "darkdetect",
     "PIL",
@@ -271,6 +276,9 @@ def _build_native_stage(modules: list[tuple[str, Path]]) -> list[str]:
     shutil.copy2(ROOT / "main.py", STAGE_DIR / "main.py")
     if (ROOT / "assets").exists():
         shutil.copytree(ROOT / "assets", STAGE_DIR / "assets")
+    web_dist = ROOT / "web_ui" / "dist"
+    if (web_dist / "index.html").is_file():
+        shutil.copytree(web_dist, STAGE_DIR / "web_ui" / "dist")
 
     print(f"[Native] Compilando {len(modules)} módulos Python a código máquina C nativo (Cython)...")
     ok = _compile_with_setuptools(modules)
@@ -366,7 +374,39 @@ def main() -> int:
 
     hidden = list(HIDDEN_IMPORTS)
     if sys.platform == "win32":
-        hidden.append("winreg")
+        hidden.extend([
+            "webview.platforms.edgechromium",
+            "webview.platforms.winforms",
+            "pythonnet",
+            "clr",
+            "clr_loader",
+            "winreg",
+        ])
+    elif sys.platform == "darwin":
+        hidden.extend([
+            "webview.platforms.cocoa",
+            "objc",
+            "Foundation",
+            "AppKit",
+            "WebKit",
+            "Quartz",
+            "UniformTypeIdentifiers",
+            "PyObjCTools",
+            "PyObjCTools.AppHelper",
+        ])
+    else:
+        hidden.extend([
+            "webview.platforms.qt",
+            "qtpy",
+            "PyQt6",
+            "PyQt6.QtCore",
+            "PyQt6.QtGui",
+            "PyQt6.QtWidgets",
+            "PyQt6.QtNetwork",
+            "PyQt6.QtWebChannel",
+            "PyQt6.QtWebEngineCore",
+            "PyQt6.QtWebEngineWidgets",
+        ])
 
     cmd = [
         sys.executable,
@@ -392,9 +432,25 @@ def main() -> int:
         f"{STAGE_DIR / 'assets'}{sep}assets",
         "--collect-all",
         "customtkinter",
+        "--collect-all",
+        "webview",
         "--collect-data",
         "certifi",
     ]
+    if sys.platform == "win32":
+        cmd.extend([
+            "--collect-all",
+            "clr_loader",
+            "--collect-all",
+            "pythonnet",
+        ])
+    elif sys.platform == "darwin":
+        cmd.extend([
+            "--osx-bundle-identifier",
+            "com.indiserv.analytica",
+        ])
+    if (STAGE_DIR / "web_ui" / "dist" / "index.html").is_file():
+        cmd.extend(["--add-data", f"{STAGE_DIR / 'web_ui' / 'dist'}{sep}web_ui/dist"])
     if sys.platform == "win32":
         ico_path = STAGE_DIR / "assets" / "indiserv.ico"
         ver_path = ROOT / "version_info.txt"

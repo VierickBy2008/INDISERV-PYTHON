@@ -49,22 +49,47 @@ jobs:
       - name: Checkout repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Configurar Node.js 22 (Frontend React + Vite + Motion)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web_ui/package-lock.json
+
+      - name: Compilar frontend WebView (web_ui/dist)
+        working-directory: web_ui
+        run: |
+          npm ci
+          npm run build
+
       - name: Configurar Python 3.13 (soporte nativo get_verified_chain para SPKI pinning)
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
 
-      - name: Instalar dependencias de sistema en Linux (Tkinter / X11 / GCC)
+      - name: Instalar dependencias de sistema en Linux (QtWebEngine / X11 / OpenGL / Cython)
         if: matrix.os_name == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk python3-dev libx11-6 libxcb1 build-essential
+          sudo apt-get install -y \
+            python3-tk python3-dev build-essential xvfb \
+            libgl1 libegl1 libfontconfig1 libx11-6 libx11-xcb1 libxext6 libxfixes3 \
+            libxi6 libxrender1 libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxkbcommon0 libxkbcommon-x11-0 \
+            libnss3 libnspr4 libasound2 libatspi2.0-0 libdbus-1-3 libdrm2 libgbm1
 
-      - name: Instalar librerías de Python y PyInstaller
+      - name: Instalar librerías de Python, WebView y PyInstaller
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -c "import customtkinter, PIL, psutil, supabase, dotenv, cryptography, Cython; print('DEPS_OK')"
+          python -c "import customtkinter, PIL, psutil, supabase, dotenv, cryptography, Cython, webview, segno; print('DEPS_OK')"
+          if [ "${{ matrix.os_name }}" = "Linux" ]; then python -c "import PyQt6.QtWebEngineWidgets, qtpy; print('QT_WEBENGINE_OK')"; fi
+          if [ "${{ matrix.os_name }}" = "macOS" ]; then python -c "import AppKit, WebKit; print('COCOA_WEBKIT_OK')"; fi
+        shell: bash
+
+      - name: Ejecutar pruebas de contrato WebView y seguridad
+        run: python -m unittest tests.test_webview_bridge -v
 
       - name: Compilar módulos a C nativo (Cython) y empaquetar ejecutable
         run: python build_executable.py
@@ -96,7 +121,7 @@ jobs:
         if: matrix.os_name == 'macOS'
         run: |
           cd dist
-          zip -r IndiServ_Analytica-macOS.zip IndiServ_Analytica-macOS.app IndiServ_Analytica-macOS
+          zip -r -y IndiServ_Analytica-macOS.zip IndiServ_Analytica-macOS.app IndiServ_Analytica-macOS
 
       - name: Subir ejecutable descargable (Artifact)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -142,8 +167,8 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
           name: IndiServ Analytica — Descargas Multiplataforma
           body: |
-            Descargas directas de **IndiServ Analytica** (sin necesidad de instalar Python ni librerías; módulos propios compilados a código máquina C nativo + pinning TLS SPKI):
-            - **Windows**: `IndiServ_Analytica.exe`
+            Descargas directas de **IndiServ Analytica** (motor WebView acelerado con React + Motion + 21 módulos propios compilados a código máquina C nativo + pinning TLS SPKI):
+            - **Windows**: `IndiServ_Analytica.exe` (Edge WebView2 + Windows 11 Aero Snap)
             - **Linux**: `IndiServ_Analytica-Linux` (`chmod +x IndiServ_Analytica-Linux && ./IndiServ_Analytica-Linux`)
             - **macOS**: `IndiServ_Analytica-macOS.zip` (descomprimir y abrir `IndiServ_Analytica-macOS.app`)
             - **Integridad**: `SHA256SUMS-Desktop.txt`

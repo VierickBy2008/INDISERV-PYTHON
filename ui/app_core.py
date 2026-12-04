@@ -2015,6 +2015,14 @@ class AppIndiServ(WorkbenchShellMixin, DashboardMixin, DiagnosticoMixin, StressY
 
 
 def run_app() -> None:
+    if "--legacy-ctk" not in sys.argv:
+        try:
+            from ui.webview_app import run_webview_app
+
+            if run_webview_app(debug="--debug-webview" in sys.argv):
+                return
+        except Exception as exc:
+            print(f"[App] Fallback a modo CustomTkinter: {exc}")
     app = AppIndiServ()
     app.mainloop()
 

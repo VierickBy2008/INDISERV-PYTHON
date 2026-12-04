@@ -1,0 +1,405 @@
+"""Pruebas unitarias y de seguridad del puente IPC WebView2 (Opción A)."""
+
+from __future__ import annotations
+
+import json
+import time
+import unittest
+
+import build_executable
+from core.os_chrome import detectar_so_nativo
+from ui.webview_app import resolver_ruta_web_dist
+from ui.webview_bridge import IndiServBridge, _es_url_mercadopago_segura
+
+
+class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
+    def test_dist_bundle_and_build_hidden_imports_present(self):
+        from pathlib import Path
+        dist = resolver_ruta_web_dist()
+        self.assertTrue((dist / "index.html").is_file(), f"Falta {dist / 'index.html'}")
+        for mod in ("ui.webview_bridge", "ui.webview_app", "webview", "segno"):
+            self.assertIn(mod, build_executable.HIDDEN_IMPORTS)
+        req_txt = (Path(build_executable.ROOT) / "requirements.txt").read_text(encoding="utf-8")
+        self.assertIn("pywebview", req_txt)
+        self.assertIn("segno", req_txt)
+        self.assertIn("PyQt6-WebEngine", req_txt)
+
+    def test_cross_platform_window_move_and_bounds(self):
+        import types
+        b = IndiServBridge()
+        try:
+            moves = []
+            resizes = []
+            b._window = types.SimpleNamespace(
+                x=120,
+                y=80,
+                width=1280,
+                height=800,
+                move=lambda x, y: moves.append((x, y)),
+                resize=lambda w, h: resizes.append((w, h)),
+                maximize=lambda: None,
+                restore=lambda: None,
+            )
+            r_mv = b.window_move_to(240, 150)
+            self.assertTrue(r_mv["ok"])
+            self.assertEqual(moves[-1], (240, 150))
+
+            # Tamaño mínimo protegido (1040x680)
+            r_bd = b.window_set_bounds(10, 20, 600, 400)
+            self.assertTrue(r_bd["ok"])
+            self.assertEqual(resizes[-1], (1040, 680))
+            self.assertEqual(moves[-1], (10, 20))
+        finally:
+            b._live_stop.set()
+
+    def test_mercadopago_https_whitelist(self):
+        self.assertTrue(_es_url_mercadopago_segura("https://www.mercadopago.com.pe/checkout/v1/redirect?pref_id=123"))
+        self.assertTrue(_es_url_mercadopago_segura("https://mercadopago.com/pay"))
+        self.assertFalse(_es_url_mercadopago_segura("http://www.mercadopago.com.pe/checkout"))
+        self.assertFalse(_es_url_mercadopago_segura("https://mercadopago.com.pe.evil.test/checkout"))
+        self.assertFalse(_es_url_mercadopago_segura("javascript:alert(1)"))
+        self.assertFalse(_es_url_mercadopago_segura("file:///C:/Windows/win.ini"))
+
+    def test_external_url_rejects_non_https(self):
+        b = IndiServBridge()
+        self.assertFalse(b.open_external_url("http://example.com")["ok"])
+        self.assertFalse(b.open_external_url("javascript:alert(1)")["ok"])
+        self.assertFalse(b.open_external_url("file:///C:/Windows/System32/cmd.exe")["ok"])
+
+    def test_boot_and_paid_os_theme_gate(self):
+        b = IndiServBridge()
+        boot = b.get_app_boot()
+        native = detectar_so_nativo()
+        self.assertEqual(boot["native_os"], native)
+        self.assertEqual(boot["active_theme"], native)
+        self.assertEqual(boot["os_price_label"], "S/ 10.00")
+        self.assertEqual(len(boot["ramas_arbol"]), 8)
+        self.assertEqual(len(boot["sintomas"]), 15)
+        self.assertGreaterEqual(len(boot["catalogo_dictamenes"]), 20)
+
+        # Bloqueado sin compra para los otros dos SO
+        for alt in ("windows", "macos", "linux"):
+            if alt == native:
+                res_ok = b.account_set_os_theme(alt)
+                self.assertTrue(res_ok["ok"])
+            else:
+                res_lock = b.account_set_os_theme(alt)
+                self.assertFalse(res_lock["ok"])
+                self.assertTrue(res_lock.get("locked"))
+                self.assertEqual(b._active_theme, native)
+
+        # Desbloqueado al tener el ítem en owned_items del servidor
+        b._user_info["owned_items"] = ["os_theme_macos", "os_theme_linux", "os_theme_windows"]
+        other = "macos" if native != "macos" else "linux"
+        res_unlocked = b.account_set_os_theme(other)
+        self.assertTrue(res_unlocked["ok"])
+        self.assertEqual(res_unlocked["active_theme"], other)
+
+        # Al cerrar sesión revierte al SO nativo
+        out_logout = b.auth_logout()
+        self.assertEqual(out_logout["active_theme"], native)
+
+    def test_fast_hardware_scan_and_diagnostics_json_safe(self):
+        b = IndiServBridge()
+        # Evitar disparar escaneo profundo en background durante el test rápido
+        b.start_hardware_deep_scan = lambda: {"ok": True}  # type: ignore[method-assign]
+        t0 = time.perf_counter()
+        fast = b.scan_hardware_fast()
+        dt_ms = (time.perf_counter() - t0) * 1000.0
+        self.assertTrue(fast["ok"])
+        self.assertLess(dt_ms, 1500.0, f"Fase rápida demasiado lenta: {dt_ms:.1f} ms")
+        json.dumps(fast)
+
+        live = b.get_live_metrics()
+        self.assertTrue(live["ok"])
+        self.assertIn("cpu", live)
+        self.assertIn("ram", live)
+
+        ms = b.diag_eval_multisymptom([0, 3, 7])
+        self.assertTrue(ms["ok"])
+        self.assertTrue(len(ms["resultados"]) > 0)
+        json.dumps(ms)
+
+        srch = b.diag_search_natural("pantalla azul jugando")
+        self.assertTrue(srch["ok"])
+        json.dumps(srch)
+
+        v = b.diag_get_verdict(202)
+        self.assertTrue(v["ok"])
+        self.assertEqual(v["dictamen"]["codigo"], 202)
+        json.dumps(v)
+
+    def test_auth_login_handles_autenticado_flat_and_otp_responses(self):
+        from core.cloud_gateway import CloudGateway
+
+        orig = CloudGateway.iniciar_login_otp
+        orig_cat = CloudGateway.obtener_catalogo_tienda
+        CloudGateway.obtener_catalogo_tienda = staticmethod(lambda *a, **k: {"ok": False})
+        try:
+            b = IndiServBridge()
+            # Caso 1: login directo exitoso (CloudGateway devuelve 'autenticado': True sin 'ok' ni 'user')
+            CloudGateway.iniciar_login_otp = staticmethod(
+                lambda dni, correo, pw, dh, dl: {
+                    "autenticado": True,
+                    "session_token": "tok_demo_123456",
+                    "dni": dni,
+                    "correo": correo,
+                    "nickname": "Jesus",
+                    "avatar_data": None,
+                    "rol": "operator",
+                }
+            )
+            r1 = b.auth_login("61303860", "jesus@unmsm.edu.pe", "pepe1234")
+            self.assertTrue(r1["ok"])
+            self.assertEqual(r1["user"]["dni"], "61303860")
+            self.assertEqual(r1["user"]["nickname"], "Jesus")
+            self.assertEqual(b._dni, "61303860")
+
+            # Caso 2: dispositivo nuevo requiere OTP
+            CloudGateway.iniciar_login_otp = staticmethod(
+                lambda dni, correo, pw, dh, dl: {
+                    "autenticado": False,
+                    "requires_otp": True,
+                    "challenge_id": "chl_abc",
+                    "masked_email": "je***@unmsm.edu.pe",
+                    "expires_in_sec": 600,
+                    "resend_cooldown_sec": 60,
+                }
+            )
+            r2 = b.auth_login("61303860", "jesus@unmsm.edu.pe", "pepe1234")
+            self.assertTrue(r2["ok"])
+            self.assertTrue(r2["requires_otp"])
+            self.assertEqual(r2["challenge_id"], "chl_abc")
+        finally:
+            CloudGateway.iniciar_login_otp = orig
+            CloudGateway.obtener_catalogo_tienda = orig_cat
+            b.auth_logout()
+
+    def test_diagnostic_catalog_and_ticket_normalization_and_twin_qr(self):
+        from core.cloud_gateway import CloudGateway
+
+        b = IndiServBridge()
+        cat = b.get_diagnostic_catalog()
+        self.assertTrue(cat["ok"])
+        self.assertEqual(len(cat["ramas_arbol"]), 8)
+        self.assertEqual(len(cat["sintomas"]), 15)
+        self.assertGreaterEqual(len(cat["catalogo_dictamenes"]), 20)
+
+        pol = b.get_legal_policy()
+        self.assertTrue(pol["ok"])
+        self.assertTrue(len(pol["text"]) > 100)
+
+        # Normalización de tickets provenientes de Supabase (id_ticket + specs_json)
+        orig_list = CloudGateway.listar_tickets_usuario
+        orig_st = CloudGateway.obtener_share_token
+        try:
+            b._dni = "61303860"
+            CloudGateway.listar_tickets_usuario = staticmethod(
+                lambda dni, limite=120: [
+                    {
+                        "id_ticket": "6130-SCAN-ABCD1234",
+                        "fecha_creacion": "2026-12-03T19:45:12+00:00",
+                        "health_score": 92,
+                        "cpu": "AMD Ryzen 7 7735HS with Radeon Graphics",
+                        "placa_base": "LENOVO LNVNB161216",
+                        "diagnostico": "Operación nominal",
+                        "specs_json": {
+                            "tipo_equipo": "laptop",
+                            "tipo_evento": "Escaneo Profundo Manual",
+                            "modelo_comercial": "Lenovo IdeaPad Gaming",
+                            "errores_detectados": [{"area": "RAM", "titulo": "Uso alto"}],
+                        },
+                    }
+                ]
+            )
+            CloudGateway.obtener_share_token = staticmethod(lambda tid: "st_demo_72h")
+
+            res = b.list_my_tickets()
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(res["tickets"]), 1)
+            t = res["tickets"][0]
+            self.assertEqual(t["id_ticket"], "6130-SCAN-ABCD1234")
+            self.assertEqual(t["ticket_id"], "6130-SCAN-ABCD1234")
+            self.assertEqual(t["tipo_equipo_label"], "Laptop")
+            self.assertEqual(t["modelo_comercial"], "Lenovo IdeaPad Gaming")
+            self.assertEqual(t["fecha_fmt"], "2026-12-03 19:45")
+            self.assertEqual(len(t["errores_detectados"]), 1)
+
+            twin = b.get_twin_3d_url("6130-SCAN-ABCD1234")
+            self.assertTrue(twin["ok"])
+            self.assertEqual(twin["ticket_id"], "6130-SCAN-ABCD1234")
+            self.assertTrue(twin["has_share_token"])
+            self.assertIn("#st=st_demo_72h", twin["url"])
+            self.assertIn("<svg", twin["qr_svg"])
+        finally:
+            CloudGateway.listar_tickets_usuario = orig_list
+            CloudGateway.obtener_share_token = orig_st
+
+    def test_micro_stress_starts_emits_samples_and_3d_uploads_laptop_sync(self):
+        import threading
+        from core.cloud_gateway import CloudGateway
+
+        b = IndiServBridge()
+        events = []
+        done_ev = threading.Event()
+
+        def _cap_emit(ev_name, payload):
+            events.append((ev_name, payload))
+            if ev_name == "stress_done":
+                done_ev.set()
+
+        b._emit = _cap_emit  # type: ignore[method-assign]
+        res = b.stress_start(5)
+        self.assertTrue(res["ok"])
+        self.assertGreaterEqual(res["workers"], 1)
+        # Dejar tomar al menos una muestra y cancelar limpiamente
+        time.sleep(1.3)
+        b.stress_stop()
+        self.assertTrue(done_ev.wait(timeout=5.0), "stress_done no llegó tras detener Micro-Stress")
+        sample_evs = [p for n, p in events if n == "stress_sample"]
+        self.assertGreaterEqual(len(sample_evs), 1, "Micro-Stress debe emitir muestras reales")
+        self.assertIn("mops", sample_evs[0])
+        self.assertIn("uso_pct", sample_evs[0])
+
+        # Verificar que un dictamen del árbol se sube síncronamente con tipo_equipo='laptop' al abrir 3D
+        uploaded_payloads = []
+        orig_up = CloudGateway.subir_ticket
+        orig_st = CloudGateway.obtener_share_token
+        try:
+            b._dni = "61303860"
+            b._hw = {
+                "tipo_equipo": "laptop",
+                "equipo_modelo_comercial": "LENOVO LOQ 15ARP10E (83S0)",
+                "nombre_cpu": "AMD Ryzen 7 7735HS",
+                "mb_fabricante": "LENOVO",
+                "mb_modelo": "LNVNB161216",
+            }
+            b._hw_deep_ready = True
+            CloudGateway.subir_ticket = staticmethod(
+                lambda tid, dni, hw, diag: (uploaded_payloads.append((tid, hw.get("tipo_equipo"))), True)[1]
+            )
+            CloudGateway.obtener_share_token = staticmethod(lambda tid: "st_laptop_sync")
+
+            v = b.diag_get_verdict(302)
+            self.assertTrue(v["ok"])
+            self.assertIn("rama_id", v)
+            twin = b.get_twin_3d_url(v["ticket_id"])
+            self.assertTrue(twin["ok"])
+            self.assertTrue(twin["uploaded"])
+            self.assertEqual(twin["tipo_equipo"], "laptop")
+            self.assertEqual(len(uploaded_payloads), 1)
+            self.assertEqual(uploaded_payloads[0][0], v["ticket_id"])
+            self.assertEqual(uploaded_payloads[0][1], "laptop")
+        finally:
+            CloudGateway.subir_ticket = orig_up
+            CloudGateway.obtener_share_token = orig_st
+
+    def test_live_metrics_background_sampler_and_twin_window_reopen_after_close(self):
+        import types
+        import webview
+        from core.cloud_gateway import CloudGateway
+
+        b = IndiServBridge()
+        try:
+            # Esperar una ventana real de muestreo del hilo dedicado (~0.55 s)
+            time.sleep(0.9)
+            snap = b.get_live_metrics()
+            self.assertTrue(snap["ok"])
+            self.assertIsInstance(snap["cores"], list)
+            self.assertGreaterEqual(len(snap["cores"]), 1)
+            expected_avg = round(sum(snap["cores"]) / len(snap["cores"]), 1)
+            self.assertAlmostEqual(snap["cpu"], expected_avg, delta=0.2)
+            self.assertGreater(snap["ram"], 0.0)
+            self.assertGreater(snap["ram_total_gb"], 0.0)
+
+            # Verificar _ventana_webview_viva para None y ventana cerrada (fuera de webview.windows)
+            self.assertFalse(IndiServBridge._ventana_webview_viva(None))
+
+            class _FakeEvent:
+                def __init__(self):
+                    self.handlers = []
+
+                def __iadd__(self, fn):
+                    self.handlers.append(fn)
+                    return self
+
+                def fire(self):
+                    for fn in list(self.handlers):
+                        fn()
+
+            class _FakeWin:
+                def __init__(self, title):
+                    self.title = title
+                    self.loaded_urls = []
+                    self.native = types.SimpleNamespace(IsDisposed=False)
+                    self.events = types.SimpleNamespace(closed=_FakeEvent())
+
+                def load_url(self, u):
+                    self.loaded_urls.append(u)
+
+            created = []
+            orig_windows = list(webview.windows)
+            orig_create = webview.create_window
+            orig_up = CloudGateway.subir_ticket
+            orig_st = CloudGateway.obtener_share_token
+
+            def _fake_create_window(**kwargs):
+                w = _FakeWin(kwargs.get("title", ""))
+                created.append(w)
+                webview.windows.append(w)
+                return w
+
+            try:
+                b._dni = "61303860"
+                b._hw = {"tipo_equipo": "laptop", "nombre_cpu": "Test CPU"}
+                b._hw_deep_ready = True
+                CloudGateway.subir_ticket = staticmethod(lambda *a, **k: True)
+                CloudGateway.obtener_share_token = staticmethod(lambda tid: "st_reopen_ok")
+                webview.create_window = _fake_create_window
+
+                # 1. Primera apertura: crea ventana nueva
+                r1 = b.open_twin_3d_window("6130-VISOR-TEST01")
+                self.assertTrue(r1["ok"])
+                self.assertFalse(r1["reused"])
+                self.assertEqual(len(created), 1)
+                first_win = created[0]
+
+                # 2. Si sigue abierta y viva: reutiliza sin crear duplicado
+                r2 = b.open_twin_3d_window("6130-VISOR-TEST01")
+                self.assertTrue(r2["ok"])
+                self.assertTrue(r2["reused"])
+                self.assertEqual(len(created), 1)
+                self.assertEqual(len(first_win.loaded_urls), 1)
+
+                # 3. Usuario cierra la ventana (FormClosed -> sale de webview.windows + dispara closed)
+                webview.windows.remove(first_win)
+                first_win.native.IsDisposed = True
+                first_win.events.closed.fire()
+                self.assertIsNone(b._twin_window)
+
+                # 4. Re-apertura tras cerrar: crea una nueva ventana limpia
+                r3 = b.open_twin_3d_window("6130-VISOR-TEST01")
+                self.assertTrue(r3["ok"])
+                self.assertFalse(r3["reused"])
+                self.assertEqual(len(created), 2)
+                self.assertIs(b._twin_window, created[1])
+
+                # 5. Caso borde: ventana muerta sin haber disparado events.closed aún
+                second_win = created[1]
+                webview.windows.remove(second_win)
+                second_win.native.IsDisposed = True
+                r4 = b.open_twin_3d_window("6130-VISOR-TEST01")
+                self.assertTrue(r4["ok"])
+                self.assertFalse(r4["reused"])
+                self.assertEqual(len(created), 3)
+            finally:
+                webview.create_window = orig_create
+                webview.windows[:] = orig_windows
+                CloudGateway.subir_ticket = orig_up
+                CloudGateway.obtener_share_token = orig_st
+        finally:
+            b._live_stop.set()
+
+
+if __name__ == "__main__":
+    unittest.main()

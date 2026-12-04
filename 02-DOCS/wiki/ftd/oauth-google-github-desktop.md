@@ -28,6 +28,8 @@ Incorporar inicio de sesión y registro rápido mediante **Google** y **GitHub**
 - `IndiServ_Web3D` (`npm ci && npm run build && npx cap sync android`) → `0 vulnerabilities`, `vite build` en `1.39 s` y `cap sync android` en `0.167 s` con deep-link `com.indiserv.analytica://auth-callback`, navegador externo seguro en Android (`SessionVault.openExternalAuthUrl`) y soporte cookie HttpOnly en `api/auth-proxy.js`.
 - `.\venv\Scripts\python.exe scripts\test_supabase_insert.py` → `exit code 0` (`8/8 PASSED`: Mapa 2D, Telemetría, Gemelo 3D, Micro-Stress Test, Buscador 26/26, Vistas UI + OAuth, y verificación Supabase RLS).
 - `py_compile` → `PY_COMPILE_OK: 23 files` sin errores de sintaxis.
+- GitHub Actions `VierickBy2008/INDISERV-PYTHON` (`run 45940538374`, tag `v3.1.0`) → `5/5 jobs completed / success` (Gitleaks, Windows, Linux, macOS y GitHub Release público `v3.1.0`).
+- GitHub Actions `sebastopxs/IndiServ_Web3D` (`run 45940559551`, `main`) → `2/2 jobs completed / success` (Gitleaks y APK Release firmado R8 publicado en `android-latest`).
 
 ## Next
-Registrar `http://localhost:54321/auth/callback` (y comodín `http://localhost:*/auth/callback`) en Supabase -> Authentication -> URL Configuration y ejecutar `supabase_oauth_setup.sql` en Supabase SQL Editor.
+Agregar `com.indiserv.analytica://auth-callback` y `https://indiserv-web3d.vercel.app/**` en Supabase Redirect URLs para el retorno OAuth en Android APK y Web3D, y fusionar el PR `feat/oauth-google-github -> main` en `INDISERV-PYTHON`.

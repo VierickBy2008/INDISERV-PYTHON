@@ -26,4 +26,13 @@
 - [x] Eliminación total de menciones visibles `"CPU-Z"` en ambos repositorios
 - [x] Corrección de teclado Android (`WindowCompat.setDecorFitsSystemWindows(false)` + `adjustResize` + `height: 100%`)
 - [x] Plugin nativo `BiometricAuthPlugin.java` + flujo completo de Huella Digital en Login y Mi Cuenta
-- [ ] Verificación automatizada, compilación EXE/APK y push a ambos repositorios
+- [x] Verificación automatizada, compilación EXE/APK y push a ambos repositorios
+
+## Evidencia
+- `py_compile` sin errores en todos los módulos Python modificados.
+- Auditoría de marca: 0 menciones visibles de `"CPU-Z"` en UI, reportes y tickets de ambos repositorios.
+- Smoke test GUI (`AppIndiServ`): `_tab_cpu_ram` con scroll fluido + `modal_mi_cuenta` con 4 pestañas (`GUI_SMOKE_OK`).
+- Web3D / Capacitor: `vite build` (1.68 s) + `npx cap sync android` (0.264 s).
+- GitHub Actions:
+  - `IndiServ_Web3D` (`1cb39ac`): `Build Android APK (Capacitor)` → `completed / success`.
+  - `IndiServ_Python` (`89bf21e`): `Build Multiplataforma (Windows, Linux, macOS)` → `completed / success`.
