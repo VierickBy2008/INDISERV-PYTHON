@@ -1195,7 +1195,10 @@ class MicroStressTest:
 
                 thr_suavizado = thr_raw if thr_suavizado <= 0.0 else (0.65 * thr_raw + 0.35 * thr_suavizado)
 
-                freq = psutil.cpu_freq()
+                try:
+                    freq = psutil.cpu_freq()
+                except Exception:
+                    freq = None
                 f_mhz = float(freq.current) if freq and freq.current else 0.0
                 if f_mhz <= 0.0 and freq and freq.max:
                     f_mhz = float(freq.max)
