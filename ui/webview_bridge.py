@@ -141,6 +141,14 @@ def _comprimir_imagen_segura(ruta: str, size: tuple[int, int], max_bytes: int) -
     raise ValueError(f"La imagen no pudo comprimirse por debajo de {max_bytes // 1024} KB.")
 
 
+def _safe_cpu_freq():
+    """Devuelve psutil.cpu_freq() de forma segura (en VMs Apple Silicon/macOS puede lanzar FileNotFoundError)."""
+    try:
+        return psutil.cpu_freq()
+    except Exception:
+        return None
+
+
 def _num(val: Any, default: float = 0.0) -> float:
     try:
         return float(str(val).replace("%", "").split()[0])
@@ -199,7 +207,7 @@ class IndiServBridge:
     @staticmethod
     def _leer_live_snapshot_inicial() -> dict[str, Any]:
         vm = psutil.virtual_memory()
-        freq = psutil.cpu_freq()
+        freq = _safe_cpu_freq()
         n_cores = psutil.cpu_count(logical=True) or 4
         return {
             "ok": True,
@@ -227,7 +235,7 @@ class IndiServBridge:
                 cores = [round(float(x), 1) for x in (raw_cores or [])]
                 cpu = round(sum(cores) / len(cores), 1) if cores else 0.0
                 vm = psutil.virtual_memory()
-                freq = psutil.cpu_freq()
+                freq = _safe_cpu_freq()
                 snap = {
                     "ok": True,
                     "cpu": cpu,
@@ -763,7 +771,7 @@ class IndiServBridge:
     def scan_hardware_fast(self) -> dict:
         """Fase 1 (<300 ms): lee CPU, RAM, discos, red básica y SO con psutil para abrir el Dashboard al instante."""
         vm = psutil.virtual_memory()
-        freq = psutil.cpu_freq()
+        freq = _safe_cpu_freq()
         boot_ts = psutil.boot_time()
         up_s = max(0, int(time.time() - boot_ts))
         up_h, up_m = divmod(up_s // 60, 60)

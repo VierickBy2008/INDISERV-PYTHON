@@ -10,8 +10,25 @@ borde superior maximiza automáticamente, mitades izquierda/derecha, doble clic 
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import sys
+
+try:
+    from ctypes import wintypes  # Solo existe de forma fiable en Windows
+except Exception:  # macOS / Linux: tipos mínimos equivalentes (no se usan fuera de win32)
+    class _WinTypesFallback:
+        DWORD = ctypes.c_uint32
+        UINT = ctypes.c_uint
+        BOOL = ctypes.c_long
+
+        class RECT(ctypes.Structure):
+            _fields_ = [
+                ("left", ctypes.c_long),
+                ("top", ctypes.c_long),
+                ("right", ctypes.c_long),
+                ("bottom", ctypes.c_long),
+            ]
+
+    wintypes = _WinTypesFallback  # type: ignore[assignment]
 from pathlib import Path
 from typing import Any
 
