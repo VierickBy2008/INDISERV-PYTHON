@@ -156,6 +156,26 @@ def _num(val: Any, default: float = 0.0) -> float:
         return default
 
 
+def _escribir_archivo_privado(ruta: Path, contenido: str) -> None:
+    """Crea la carpeta privada del usuario (0700 en POSIX) y escribe texto con permisos 0600."""
+    carpeta = ruta.parent
+    carpeta.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(carpeta, 0o700)
+        except OSError:
+            pass
+        fd = os.open(str(ruta), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(contenido)
+        try:
+            os.chmod(str(ruta), 0o600)
+        except OSError:
+            pass
+    else:
+        ruta.write_text(contenido, encoding="utf-8")
+
+
 def _json_safe(obj: Any) -> Any:
     """Convierte recursivamente estructuras Python a JSON puro seguro para WebView."""
     if obj is None or isinstance(obj, (str, int, float, bool)):
@@ -1166,22 +1186,21 @@ class IndiServBridge:
         rutas: list[str] = []
 
         if guardar_local:
-            carpeta = Path.cwd() / "Reportes_IndiServ"
-            carpeta.mkdir(parents=True, exist_ok=True)
+            carpeta = Path.home() / "Reportes_IndiServ"
             txt_p = carpeta / f"Reporte_Diagnostico_{safe_id}.txt"
             json_p = carpeta / f"Reporte_Diagnostico_{safe_id}.json"
             ficha = EvaluadorTelemetria.generar_ficha_cpuz_texto(hw)
-            txt_p.write_text(
+            _escribir_archivo_privado(
+                txt_p,
                 f"INDISERV ANALYTICA — REPORTE {safe_id}\n"
                 f"OPERADOR DNI: {self._dni or 'LOCAL'}\n"
                 f"Categoría: {df.get('categoria')} | Subcategoría: {df.get('subcategoria')}\n"
                 f"Descripción: {df.get('descripcion')}\n\n"
                 f"GUÍA DE SOLUCIÓN:\n{df.get('solucion')}\n\n{ficha}\n",
-                encoding="utf-8",
             )
-            json_p.write_text(
+            _escribir_archivo_privado(
+                json_p,
                 json.dumps({"ticket_id": safe_id, "operador_dni": self._dni, "telemetria": hw, "diagnostico": df}, indent=2, ensure_ascii=False),
-                encoding="utf-8",
             )
             rutas = [str(txt_p), str(json_p)]
 
@@ -1250,11 +1269,15 @@ class IndiServBridge:
         private_url = f"{WEB_VIEWER_URL}/?ticket={quote(tid)}"
         url = f"{private_url}#st={quote(st)}" if st else private_url
         qr_svg = ""
+        qr_data_uri = ""
         try:
             import segno  # type: ignore
             qr_svg = segno.make(url).svg_inline(scale=4, border=2, dark="#0f172a", light="#ffffff")
+            if qr_svg:
+                qr_data_uri = "data:image/svg+xml;base64," + base64.b64encode(qr_svg.encode("utf-8")).decode("ascii")
         except Exception:
             qr_svg = ""
+            qr_data_uri = ""
         return {
             "ok": True,
             "uploaded": uploaded,
@@ -1265,6 +1288,7 @@ class IndiServBridge:
             "tipo_equipo": hw.get("tipo_equipo", "desktop"),
             "modelo_comercial": hw.get("equipo_modelo_comercial") or f"{hw.get('mb_fabricante', '')} {hw.get('mb_modelo', '')}".strip(),
             "qr_svg": qr_svg,
+            "qr_data_uri": qr_data_uri,
         }
 
     @staticmethod
@@ -1512,7 +1536,7 @@ class IndiServBridge:
             "<button onclick='window.print()'>Imprimir / Guardar PDF</button>"
             "</body></html>"
         )
-        out.write_text(doc, encoding="utf-8")
+        _escribir_archivo_privado(out, doc)
         webbrowser.open(out.as_uri())
         return {"ok": True, "path": str(out), "ticket_id": tid}
 

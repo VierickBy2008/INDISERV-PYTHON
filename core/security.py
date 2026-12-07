@@ -169,6 +169,32 @@ def trigger_honeytoken_alert(tipo: str, detalle: str) -> str:
 
 
 _SESSION_FILE_PATH = os.path.join(os.path.expanduser("~"), ".indiserv_session_v1.json")
+_POSIX_VAULT_SECRET_PATH = os.path.join(os.path.expanduser("~"), ".indiserv_vault_key_v2")
+_WARNED_POSIX_FALLBACK: bool = False
+
+
+def _get_or_create_posix_vault_secret(create: bool = True) -> str | None:
+    """Obtiene o crea una entropía local de 256 bits con permisos 0600 en POSIX."""
+    try:
+        if os.path.exists(_POSIX_VAULT_SECRET_PATH):
+            with open(_POSIX_VAULT_SECRET_PATH, "r", encoding="utf-8") as fh:
+                val = fh.read().strip()
+            if len(val) >= 32:
+                return val
+        if not create:
+            return None
+        val = secrets.token_hex(32)
+        if os.name != "nt":
+            fd = os.open(_POSIX_VAULT_SECRET_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(val)
+            os.chmod(_POSIX_VAULT_SECRET_PATH, 0o600)
+        else:
+            with open(_POSIX_VAULT_SECRET_PATH, "w", encoding="utf-8") as fh:
+                fh.write(val)
+        return val
+    except Exception:
+        return None
 
 
 def _dpapi_protect(raw_bytes: bytes) -> bytes | None:
@@ -263,21 +289,32 @@ def get_device_fingerprint() -> tuple[str, str]:
 
 
 def _posix_aesgcm_encrypt(raw_bytes: bytes) -> dict | None:
-    """Cifra la sesión con AES-256-GCM derivado de machine-id + UID + sal aleatoria en POSIX."""
+    """Cifra la sesión con AES-256-GCM derivado de secreto local 0600 + machine-id + UID + sal aleatoria."""
+    global _WARNED_POSIX_FALLBACK
     try:
         import base64
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         from cryptography.hazmat.primitives.hashes import SHA256
         from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+        local_secret = _get_or_create_posix_vault_secret(create=True)
+        if not local_secret:
+            return None
+        if not _WARNED_POSIX_FALLBACK and sys.platform != "win32":
+            _WARNED_POSIX_FALLBACK = True
+            print(
+                "[Security] Llavero nativo del SO no disponible; usando bóveda local AES-256-GCM (0600).",
+                file=sys.stderr,
+            )
+
         salt = secrets.token_bytes(16)
         nonce = secrets.token_bytes(12)
         uid = os.getuid() if hasattr(os, "getuid") else 0
-        ikm = f"INDISERV_POSIX_SESS_V1::{_read_machine_guid()}::{uid}".encode("utf-8")
+        ikm = f"INDISERV_POSIX_SESS_V2::{_read_machine_guid()}::{uid}::{local_secret}".encode("utf-8")
         key = PBKDF2HMAC(algorithm=SHA256(), length=32, salt=salt, iterations=200_000).derive(ikm)
-        ct = AESGCM(key).encrypt(nonce, raw_bytes, b"indiserv-session-v1")
+        ct = AESGCM(key).encrypt(nonce, raw_bytes, b"indiserv-session-v2")
         return {
-            "aesgcm_v1": {
+            "aesgcm_v2": {
                 "salt": base64.b64encode(salt).decode("ascii"),
                 "nonce": base64.b64encode(nonce).decode("ascii"),
                 "ct": base64.b64encode(ct).decode("ascii"),
@@ -287,8 +324,8 @@ def _posix_aesgcm_encrypt(raw_bytes: bytes) -> dict | None:
         return None
 
 
-def _posix_aesgcm_decrypt(box: dict) -> bytes | None:
-    """Descifra una sesión cifrada con _posix_aesgcm_encrypt en el mismo host y usuario."""
+def _posix_aesgcm_decrypt(box: dict, version: int = 2) -> bytes | None:
+    """Descifra una sesión cifrada con _posix_aesgcm_encrypt (v2 con secreto 0600 o v1 heredado)."""
     try:
         import base64
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -299,9 +336,17 @@ def _posix_aesgcm_decrypt(box: dict) -> bytes | None:
         nonce = base64.b64decode(str(box["nonce"]))
         ct = base64.b64decode(str(box["ct"]))
         uid = os.getuid() if hasattr(os, "getuid") else 0
-        ikm = f"INDISERV_POSIX_SESS_V1::{_read_machine_guid()}::{uid}".encode("utf-8")
+        if version == 2:
+            local_secret = _get_or_create_posix_vault_secret(create=False)
+            if not local_secret:
+                return None
+            ikm = f"INDISERV_POSIX_SESS_V2::{_read_machine_guid()}::{uid}::{local_secret}".encode("utf-8")
+            aad = b"indiserv-session-v2"
+        else:
+            ikm = f"INDISERV_POSIX_SESS_V1::{_read_machine_guid()}::{uid}".encode("utf-8")
+            aad = b"indiserv-session-v1"
         key = PBKDF2HMAC(algorithm=SHA256(), length=32, salt=salt, iterations=200_000).derive(ikm)
-        return AESGCM(key).decrypt(nonce, ct, b"indiserv-session-v1")
+        return AESGCM(key).decrypt(nonce, ct, aad)
     except Exception:
         return None
 
@@ -498,8 +543,13 @@ def load_session_token(path: str | None = None) -> tuple[str, str] | None:
             if not dec:
                 return None
             data = json.loads(dec.decode("utf-8"))
+        elif isinstance(data, dict) and isinstance(data.get("aesgcm_v2"), dict):
+            dec = _posix_aesgcm_decrypt(data["aesgcm_v2"], version=2)
+            if not dec:
+                return None
+            data = json.loads(dec.decode("utf-8"))
         elif isinstance(data, dict) and isinstance(data.get("aesgcm_v1"), dict):
-            dec = _posix_aesgcm_decrypt(data["aesgcm_v1"])
+            dec = _posix_aesgcm_decrypt(data["aesgcm_v1"], version=1)
             if not dec:
                 return None
             data = json.loads(dec.decode("utf-8"))

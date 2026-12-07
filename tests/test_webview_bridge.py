@@ -400,6 +400,103 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
         finally:
             b._live_stop.set()
 
+    def test_security_audit_round8_hardening(self):
+        """Valida los parches de seguridad Ronda 8 (#1 UAC System32, #5 CSP/QR, #8 Loopback, #9 Reportes/Bóveda, #10 Requirements)."""
+        import ctypes
+        import sys
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from core.cloud_gateway import _ReusableLoopbackHTTPServer
+        from core.mantenimiento import (
+            _resolver_ejecutable_system32,
+            activar_virtualizacion_windows,
+            reiniciar_a_bios_uefi,
+        )
+        import core.security as sec_mod
+        from ui.webview_bridge import IndiServBridge
+
+        root = Path(__file__).resolve().parent.parent
+
+        # #1: UAC solo acepta binarios absolutos dentro de System32 y usa -EncodedCommand
+        self.assertIsNone(_resolver_ejecutable_system32("..\\cmd.exe"))
+        self.assertIsNone(_resolver_ejecutable_system32("archivo_inexistente_12345.exe"))
+        if sys.platform == "win32":
+            sh_path = _resolver_ejecutable_system32("shutdown.exe")
+            ps_path = _resolver_ejecutable_system32("powershell.exe")
+            self.assertIsNotNone(sh_path)
+            self.assertIsNotNone(ps_path)
+            self.assertIn("system32", sh_path.lower())
+            self.assertIn("system32", ps_path.lower())
+
+            with mock.patch.object(ctypes.windll.shell32, "ShellExecuteW", return_value=42) as m_sh:
+                res_bios = reiniciar_a_bios_uefi()
+                self.assertTrue(res_bios["ok"])
+                called_exe = m_sh.call_args[0][2]
+                self.assertEqual(called_exe, sh_path)
+
+                res_virt = activar_virtualizacion_windows()
+                self.assertTrue(res_virt["ok"])
+                called_ps = m_sh.call_args[0][2]
+                called_params = m_sh.call_args[0][3]
+                self.assertEqual(called_ps, ps_path)
+                self.assertIn("-EncodedCommand ", called_params)
+
+        # #5: CSP sin 'unsafe-inline' en script-src ni wildcard *.vercel.app, y cero dangerouslySetInnerHTML
+        for html_path in (root / "web_ui" / "index.html", root / "web_ui" / "dist" / "index.html"):
+            txt = html_path.read_text(encoding="utf-8")
+            self.assertNotIn("script-src 'self' 'unsafe-inline'", txt)
+            self.assertNotIn("*.vercel.app", txt)
+            self.assertIn("object-src 'none'", txt)
+        views_src = (root / "web_ui" / "src" / "views" / "VisualAndAccountViews.jsx").read_text(encoding="utf-8")
+        self.assertNotIn("dangerouslySetInnerHTML", views_src)
+
+        # #8: Servidor OAuth loopback en Windows desactiva SO_REUSEADDR (evita secuestro de puerto)
+        if sys.platform == "win32":
+            self.assertFalse(_ReusableLoopbackHTTPServer.allow_reuse_address)
+        else:
+            self.assertTrue(_ReusableLoopbackHTTPServer.allow_reuse_address)
+
+        # #9: Bóveda POSIX v2 roundtrip (en dir temporal) + save_verdict_report en Path.home()/Reportes_IndiServ
+        with tempfile.TemporaryDirectory() as tmp_home:
+            with mock.patch.object(sec_mod, "_POSIX_VAULT_SECRET_PATH", str(Path(tmp_home) / ".vault_key_test")):
+                box = sec_mod._posix_aesgcm_encrypt(b'{"token":"tok_test","device_hash":"dev_test"}')
+                self.assertIsNotNone(box)
+                self.assertIn("aesgcm_v2", box)
+                dec = sec_mod._posix_aesgcm_decrypt(box["aesgcm_v2"], version=2)
+                self.assertEqual(dec, b'{"token":"tok_test","device_hash":"dev_test"}')
+
+            b = IndiServBridge()
+            try:
+                with mock.patch("ui.webview_bridge.Path.home", return_value=Path(tmp_home)):
+                    b._hw = {"nombre_cpu": "Test CPU", "ram_total_mb": 16384, "ram_disponible_mb": 8192}
+                    b._hw_deep_ready = True
+                    b._dni = None
+                    rep = b.save_verdict_report({"codigo": 101, "categoria": "Test", "solucion": "OK"}, guardar_local=True)
+                    self.assertTrue(rep["ok"])
+                    self.assertEqual(len(rep["files"]), 2)
+                    for fp in rep["files"]:
+                        self.assertTrue(Path(fp).is_file())
+                        self.assertIn(str(Path(tmp_home) / "Reportes_IndiServ"), fp)
+                    twin = b.get_twin_3d_url("TEST-QR-001")
+                    self.assertTrue(twin.get("qr_data_uri", "").startswith("data:image/svg+xml;base64,"))
+            finally:
+                b._live_stop.set()
+
+        # #10: requirements.txt sin rangos abiertos (>=, <=, ~=)
+        req_lines = [
+            ln.strip()
+            for ln in (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+        for ln in req_lines:
+            pkg_part = ln.split(";", 1)[0].strip()
+            self.assertIn("==", pkg_part, f"Dependencia sin versión exacta fijada: {ln}")
+            self.assertNotIn(">=", pkg_part)
+            self.assertNotIn("<=", pkg_part)
+            self.assertNotIn("~=", pkg_part)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,8 +8,8 @@ cryptography==50.0.2
 Cython==3.3.2
 setuptools==78.1.0
 pyinstaller==6.22.3
-pywebview>=6.2,<7.0
-segno>=1.6,<2.0
-PyQt6>=6.7,<6.11; sys_platform == "linux"
-PyQt6-WebEngine>=6.7,<6.11; sys_platform == "linux"
-QtPy>=2.4,<3.0; sys_platform == "linux"
+pywebview==6.2.1
+segno==1.6.6
+PyQt6==6.10.0; sys_platform == "linux"
+PyQt6-WebEngine==6.10.0; sys_platform == "linux"
+QtPy==2.4.3; sys_platform == "linux"

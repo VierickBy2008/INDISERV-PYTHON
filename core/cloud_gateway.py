@@ -15,6 +15,7 @@ import http.client
 import http.server
 import os
 import secrets
+import socket
 import ssl
 import subprocess
 import sys
@@ -178,9 +179,19 @@ def _abrir_navegador_multiplataforma(url: str) -> bool:
 
 
 class _ReusableLoopbackHTTPServer(http.server.HTTPServer):
-    """Servidor HTTP loopback con SO_REUSEADDR habilitado para reintentos rápidos en Linux y macOS."""
+    """
+    Servidor HTTP loopback seguro:
+    - En Linux/macOS habilita SO_REUSEADDR para reintentos rápidos tras TIME_WAIT.
+    - En Windows desactiva SO_REUSEADDR y exige SO_EXCLUSIVEADDRUSE para impedir
+      secuestro de puerto local por otro proceso no privilegiado (CWE-605).
+    """
 
-    allow_reuse_address = True
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self) -> None:
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(
         self,

@@ -8,6 +8,7 @@ Seguridad estricta:
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import http.client
 import json
@@ -722,15 +723,40 @@ def obtener_advertencias_bios(guia: dict) -> list[dict]:
     ]
 
 
+def _resolver_ejecutable_system32(nombre_exe: str) -> str | None:
+    """
+    Resuelve la ruta absoluta de un binario oficial dentro de %SystemRoot%\\System32
+    y falla cerrado (None) si no existe, impidiendo Binary Planting al elevar UAC.
+    """
+    sys_root = os.environ.get("SystemRoot") or r"C:\Windows"
+    low = str(nombre_exe or "").strip().lower()
+    if low == "powershell.exe":
+        cand = os.path.join(sys_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    else:
+        cand = os.path.join(sys_root, "System32", nombre_exe)
+    try:
+        real = os.path.realpath(cand)
+        sys32_real = os.path.normcase(os.path.realpath(os.path.join(sys_root, "System32")))
+        prefix = sys32_real if sys32_real.endswith(os.sep) else sys32_real + os.sep
+        if os.path.isfile(real) and os.path.normcase(real).startswith(prefix):
+            return real
+    except OSError:
+        pass
+    return None
+
+
 def reiniciar_a_bios_uefi() -> dict:
     """
     Solicita elevación UAC puntual en Windows y ejecuta `shutdown /r /fw /t 0`
-    para reiniciar directamente al menú de configuración del firmware UEFI.
+    usando la ruta absoluta verificada en System32 para reiniciar al menú UEFI.
     """
     if sys.platform != "win32":
         return {"ok": False, "error": "El salto automático a BIOS/UEFI solo está disponible en Windows."}
+    shutdown_exe = _resolver_ejecutable_system32("shutdown.exe")
+    if not shutdown_exe:
+        return {"ok": False, "error": "No se encontró shutdown.exe verificado en System32."}
     try:
-        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", "shutdown.exe", "/r /fw /t 0", None, 1))
+        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", shutdown_exe, "/r /fw /t 0", None, 1))
         if rc > 32:
             return {"ok": True}
         if rc == 5:
@@ -743,20 +769,27 @@ def reiniciar_a_bios_uefi() -> dict:
 def activar_virtualizacion_windows() -> dict:
     """
     Solicita elevación UAC puntual y habilita en Windows la Plataforma de Máquina Virtual
-    (VirtualMachinePlatform) y WSL mediante DISM sin necesidad de entrar a la BIOS.
+    (VirtualMachinePlatform) y WSL mediante DISM usando rutas absolutas en System32
+    y PowerShell -EncodedCommand (inmune a Binary Planting e inyección de comillas).
     """
     if sys.platform != "win32":
         return {"ok": False, "error": "Esta acción solo está disponible en Windows."}
+    ps_exe = _resolver_ejecutable_system32("powershell.exe")
+    dism_exe = _resolver_ejecutable_system32("dism.exe")
+    if not ps_exe or not dism_exe:
+        return {"ok": False, "error": "No se encontraron powershell.exe o dism.exe verificados en System32."}
     try:
-        cmd = (
-            "-NoProfile -ExecutionPolicy Bypass -Command "
-            "\"Write-Host 'Habilitando VirtualMachinePlatform y WSL en Windows...' -ForegroundColor Cyan; "
-            "dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart; "
-            "dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart; "
+        dism_ps = dism_exe.replace("'", "''")
+        script = (
+            "Write-Host 'Habilitando VirtualMachinePlatform y WSL en Windows...' -ForegroundColor Cyan; "
+            f"& '{dism_ps}' /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart; "
+            f"& '{dism_ps}' /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart; "
             "Write-Host ''; Write-Host 'Listo. Reinicia Windows para aplicar los cambios.' -ForegroundColor Green; "
-            "Read-Host 'Presiona Enter para cerrar'\""
+            "Read-Host 'Presiona Enter para cerrar'"
         )
-        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe", cmd, None, 1))
+        b64 = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        params = f"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {b64}"
+        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", ps_exe, params, None, 1))
         if rc > 32:
             return {"ok": True}
         if rc == 5:

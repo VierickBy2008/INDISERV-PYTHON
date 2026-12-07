@@ -1002,11 +1002,17 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
                 <Badge tone="ok">HTTPS</Badge>
               </div>
 
-              {info.qr_svg ? (
-                <div
-                  className="p-3 rounded-xl bg-white shadow-inner border border-slate-200 max-w-[190px] w-full flex items-center justify-center [&>svg]:w-full [&>svg]:h-auto"
-                  dangerouslySetInnerHTML={{ __html: info.qr_svg }}
-                />
+              {info.qr_data_uri || info.qr_svg ? (
+                <div className="p-3 rounded-xl bg-white shadow-inner border border-slate-200 max-w-[190px] w-full flex items-center justify-center">
+                  <img
+                    src={
+                      info.qr_data_uri ||
+                      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(info.qr_svg)}`
+                    }
+                    alt={`Código QR para ticket ${info.ticket_id || "Visor 3D"}`}
+                    className="w-full h-auto block"
+                  />
+                </div>
               ) : (
                 <div className="w-[170px] h-[170px] rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-center text-[11px] text-[var(--text-dim)]">
                   QR no disponible
