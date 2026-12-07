@@ -374,41 +374,41 @@ export default function App() {
     <div className="h-full w-full flex bg-[var(--bg)] text-[var(--text)] overflow-hidden">
       <WindowResizeHandles />
       {/* ── 1. RAIL LATERAL PERSISTENTE ─────────────────────────────────────── */}
-      <aside className="w-[238px] shrink-0 bg-[var(--rail)] border-r border-[var(--border)] flex flex-col">
+      <aside className="w-[268px] shrink-0 bg-[var(--rail)] border-r border-[var(--border)] flex flex-col">
         {/* Cabecera marca + semáforo exclusivo macOS (con Aero Snap nativo) */}
         <div
           onMouseDown={onTitlebarMouseDown}
           onDoubleClick={onTitlebarDoubleClick}
-          className="px-3.5 pt-3 pb-3 border-b border-[var(--border)] select-none"
+          className="px-4 pt-3.5 pb-3.5 border-b border-[var(--border)] select-none"
         >
           {effectiveTheme === "macos" && (
             <div className="flex items-center gap-2 mb-2.5 no-drag">
               <button onClick={() => callApi("window_close")} className="w-3 h-3 rounded-full bg-[#ff5f56] hover:brightness-110 cursor-pointer" title="Cerrar" />
               <button onClick={() => callApi("window_minimize")} className="w-3 h-3 rounded-full bg-[#ffbd2e] hover:brightness-110 cursor-pointer" title="Minimizar" />
               <button onClick={() => callApi("window_toggle_maximize")} className="w-3 h-3 rounded-full bg-[#27c93f] hover:brightness-110 cursor-pointer" title="Maximizar" />
-              <span className="text-[11px] text-[var(--text-dim)] ml-1">Instruments</span>
+              <span className="text-[11.5px] text-[var(--text-dim)] ml-1">Instruments</span>
             </div>
           )}
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent)]/25 flex items-center justify-center shrink-0">
-              <BrandOsIcon className="w-4 h-4 text-[var(--accent)]" />
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent)]/25 flex items-center justify-center shrink-0">
+              <BrandOsIcon className="w-[18px] h-[18px] text-[var(--accent)]" />
             </div>
             <div className="min-w-0">
-              <div className="text-[13px] font-bold tracking-tight truncate">IndiServ Analytica</div>
-              <div className="text-[10.5px] text-[var(--text-dim)] truncate">{themeSpec.subtitle}</div>
+              <div className="text-[14.5px] font-bold tracking-tight truncate">IndiServ Analytica</div>
+              <div className="text-[11.5px] text-[var(--text-dim)] truncate">{themeSpec.subtitle}</div>
             </div>
           </div>
         </div>
 
         {/* Navegación principal (100 % clicable, estado activo con indicador de SO) */}
-        <nav className="flex-1 overflow-y-auto px-2 py-2.5 space-y-4">
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-3.5">
           {[
             { heading: "Telemetría", items: TELEMETRY_NAV },
             { heading: "Diagnóstico experto", items: DIAG_NAV },
             { heading: "Visualización y cuenta", items: VIZ_NAV },
           ].map((group) => (
             <div key={group.heading}>
-              <div className="px-2.5 pb-1 text-[10.5px] font-semibold tracking-wider text-[var(--text-dim)]">
+              <div className="px-3 pb-1.5 text-[12px] font-semibold tracking-wide text-[var(--text-dim)]">
                 {group.heading}
               </div>
               <div className="space-y-0.5">
@@ -422,24 +422,24 @@ export default function App() {
                         if (item.id === "cuenta") setAccountTab("Estilo de SO");
                         setView(item.id);
                       }}
-                      className={`btn-tactile relative w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-btn)] text-[12.5px] cursor-pointer border ${
+                      className={`btn-tactile relative w-full flex items-center justify-between gap-2 px-3 py-[7.5px] rounded-[var(--radius-btn)] text-[14px] leading-snug cursor-pointer border ${
                         active
                           ? "bg-[var(--card-alt)] border-[var(--border-strong)] text-[var(--text)] font-semibold"
                           : "bg-transparent border-transparent text-[var(--text-sec)] hover:bg-white/[0.045] hover:text-[var(--text)]"
                       }`}
                     >
                       {active && effectiveTheme !== "macos" && (
-                        <span className="absolute left-0.5 top-1.5 bottom-1.5 w-[3px] rounded-full bg-[var(--accent)]" />
+                        <span className="absolute left-1 top-1.5 bottom-1.5 w-[3.5px] rounded-full bg-[var(--accent)]" />
                       )}
-                      <span className="flex items-center gap-2.5 min-w-0 pl-1">
+                      <span className="flex items-center gap-3 min-w-0 pl-1">
                         <Icon
-                          className="w-4 h-4 shrink-0"
+                          className="w-[18px] h-[18px] shrink-0"
                           style={{ color: active ? "var(--accent)" : item.tint || "var(--text-sec)" }}
                         />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {effectiveTheme === "linux" && item.keycap && (
-                        <span className="font-mono-tabular text-[10.5px] text-[var(--text-dim)]">[{item.keycap}]</span>
+                        <span className="font-mono-tabular text-[11.5px] text-[var(--text-dim)]">[{item.keycap}]</span>
                       )}
                     </button>
                   );
@@ -450,15 +450,15 @@ export default function App() {
         </nav>
 
         {/* Footer del Rail: Salud + utilidades */}
-        <div className="p-3 bg-[var(--surface)] border-t border-[var(--border)] space-y-2.5">
+        <div className="p-3.5 bg-[var(--surface)] border-t border-[var(--border)] space-y-3">
           <div>
-            <div className="flex items-center justify-between text-[11px] mb-1">
+            <div className="flex items-center justify-between text-[12.5px] mb-1.5">
               <span className="text-[var(--text-dim)]">Índice de salud</span>
               <span className="font-mono-tabular font-bold" style={{ color: score >= 80 ? "var(--ok)" : score >= 55 ? "var(--warn)" : "var(--err)" }}>
                 {score}/100
               </span>
             </div>
-            <div className="h-1.5 rounded-full bg-[var(--card)] overflow-hidden">
+            <div className="h-2 rounded-full bg-[var(--card)] overflow-hidden">
               <div
                 className="h-full rounded-full transition-[width] duration-500 ease-out"
                 style={{
@@ -470,14 +470,14 @@ export default function App() {
           </div>
 
           <div className="grid grid-cols-3 gap-1.5">
-            <Button size="xs" variant="surface" onClick={() => setIdeasOpen(true)}>
-              <MessageSquare className="w-3 h-3" /> Ideas
+            <Button size="sm" variant="surface" className="px-2 text-[12px]" onClick={() => setIdeasOpen(true)}>
+              <MessageSquare className="w-3.5 h-3.5" /> Ideas
             </Button>
-            <Button size="xs" variant="surface" onClick={() => setLegalOpen(true)}>
-              <Shield className="w-3 h-3" /> Legal
+            <Button size="sm" variant="surface" className="px-2 text-[12px]" onClick={() => setLegalOpen(true)}>
+              <Shield className="w-3.5 h-3.5" /> Legal
             </Button>
-            <Button size="xs" variant="danger" onClick={handleLogout}>
-              <LogOut className="w-3 h-3" /> Salir
+            <Button size="sm" variant="danger" className="px-2 text-[12px]" onClick={handleLogout}>
+              <LogOut className="w-3.5 h-3.5" /> Salir
             </Button>
           </div>
         </div>
