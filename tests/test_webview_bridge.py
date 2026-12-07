@@ -497,6 +497,145 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
             self.assertNotIn("<=", pkg_part)
             self.assertNotIn("~=", pkg_part)
 
+    def test_updater_versioning_allowlist_sha256_and_offline_fail_open(self):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import core.updater as upd
+
+        self.assertEqual(upd.parse_version_tuple("v2.3.1"), (2, 3, 1))
+        self.assertTrue(upd.is_newer_version("2.3.0", "2.2.0"))
+        self.assertFalse(upd.is_newer_version("2.2.0", "2.2.0"))
+        self.assertFalse(upd.is_newer_version("2.1.9", "2.2.0"))
+
+        self.assertTrue(upd.is_allowed_update_url("https://github.com/By2002/IndiServ_Python/releases/latest/download/release-manifest.json"))
+        self.assertTrue(upd.is_allowed_update_url("https://objects.githubusercontent.com/github-production-release-asset/foo.exe"))
+        self.assertFalse(upd.is_allowed_update_url("http://github.com/By2002/IndiServ_Python/releases/latest/download/foo.exe"))
+        self.assertFalse(upd.is_allowed_update_url("https://evil.example.com/foo.exe"))
+        self.assertFalse(upd.is_allowed_update_url("https://user@github.com/By2002/foo.exe"))
+
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "bin.dat"
+            payload = b"IndiServ-Updater-Test-Payload"
+            f.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            self.assertTrue(upd.verify_sha256(f, digest))
+            self.assertFalse(upd.verify_sha256(f, "0" * 64))
+
+        # Fail-open sin conexión: nunca bloquea offline
+        class _FailOpener:
+            def open(self, *_a, **_kw):
+                raise OSError("Sin red")
+
+        with mock.patch.object(upd, "_build_opener", return_value=_FailOpener()):
+            off = upd.check_for_update(current_version="2.2.0")
+            self.assertFalse(off["ok"])
+            self.assertTrue(off["offline"])
+            self.assertFalse(off["update_available"])
+            self.assertFalse(off["mandatory"])
+
+        # Manifiesto remoto con versión superior activa actualización obligatoria en .exe (frozen)
+        import io
+        import json as _json
+
+        fake_manifest = {
+            "version": "2.4.0",
+            "mandatory": True,
+            "notes": "Mejoras críticas",
+            "assets": {
+                upd._platform_asset_key(): {
+                    "filename": "IndiServ_Analytica.exe",
+                    "url": "https://github.com/By2002/IndiServ_Python/releases/latest/download/IndiServ_Analytica.exe",
+                    "sha256": "a" * 64,
+                    "size_bytes": 123456,
+                }
+            },
+        }
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *_a):
+                return False
+
+        class _OkOpener:
+            def open(self, *_a, **_kw):
+                return _FakeResp(_json.dumps(fake_manifest).encode("utf-8"))
+
+        with (
+            mock.patch.object(upd, "_build_opener", return_value=_OkOpener()),
+            mock.patch.object(upd.sys, "frozen", True, create=True),
+        ):
+            on = upd.check_for_update(current_version="2.2.0")
+            self.assertTrue(on["ok"])
+            self.assertFalse(on["offline"])
+            self.assertTrue(on["update_available"])
+            self.assertTrue(on["mandatory"])
+            self.assertEqual(on["latest_version"], "2.4.0")
+
+    def test_micro_stress_ram_mode_integrity_and_thermal_fields(self):
+        from core.diagnostico import MicroStressTest
+
+        muestras = []
+        done = {}
+        st = MicroStressTest(
+            callback_progreso=lambda _m: None,
+            callback_resultado=lambda r: done.update(r),
+            callback_muestra=lambda m: muestras.append(m),
+            duracion_seg=1.5,
+            tipo_carga="ram",
+        )
+        self.assertTrue(st.iniciar())
+        self.assertTrue(st.esperar(timeout=8.0))
+        self.assertEqual(done.get("tipo_carga"), "ram")
+        self.assertEqual(done.get("ram_errors"), 0)
+        self.assertGreater(done.get("ram_tested_mb", 0), 0)
+        self.assertGreater(done.get("ram_mb_s", 0), 0)
+        self.assertIn("throttling_termico", done)
+        self.assertGreaterEqual(len(muestras), 1)
+        self.assertEqual(muestras[0].get("tipo_carga"), "ram")
+
+    def test_baseline_mark_before_and_comparison_deltas(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import core.sistema_experto as se
+
+        with tempfile.TemporaryDirectory() as td:
+            p_hist = Path(td) / "baseline_history.json"
+            p_before = Path(td) / "service_before.json"
+            with (
+                mock.patch.object(se, "_ruta_historial_linea_base", return_value=p_hist),
+                mock.patch.object(se, "_ruta_punto_antes_servicio", return_value=p_before),
+            ):
+                hw_before = {
+                    "particiones": [{"letra": "C:", "libre_gb": 40.0}],
+                    "arranque_resumen": {"habilitadas": 12},
+                    "eventos_criticos": {"total_criticos": 5},
+                    "bateria_energia": {"salud_bateria_pct": 84.0},
+                }
+                hw_after = {
+                    "particiones": [{"letra": "C:", "libre_gb": 65.5}],
+                    "arranque_resumen": {"habilitadas": 6},
+                    "eventos_criticos": {"total_criticos": 1},
+                    "bateria_energia": {"salud_bateria_pct": 84.0},
+                }
+                b = IndiServBridge()
+                try:
+                    b._hw = hw_before
+                    r1 = b.baseline_mark_before("Antes limpieza")
+                    self.assertTrue(r1["ok"])
+                    b._hw = hw_after
+                    comp = b.baseline_get_comparison()
+                    self.assertTrue(comp["ok"])
+                    self.assertTrue(comp["tiene_antes_manual"])
+                    self.assertEqual(comp["deltas"]["c_libre_gb"], 25.5)
+                    self.assertEqual(comp["deltas"]["startup_habilitadas"], -6)
+                    self.assertEqual(comp["deltas"]["errores_14d"], -4)
+                finally:
+                    b._live_stop.set()
+
 
 if __name__ == "__main__":
     unittest.main()

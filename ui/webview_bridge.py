@@ -88,9 +88,16 @@ from core.sistema_experto import (
     crear_punto_restauracion,
     ejecutar_auditoria_integridad_elevada,
     ejecutar_autodiagnostico_express,
+    fijar_linea_base_manual,
     habilitar_proteccion_sistema,
+    leer_comparativa_antes_despues,
     listar_aplicaciones_arranque,
     verificar_integridad_windows,
+)
+from core.updater import (
+    APP_VERSION,
+    check_for_update,
+    download_and_apply_update,
 )
 
 _ALLOWED_MP_HOSTS = (
@@ -213,6 +220,8 @@ class IndiServBridge:
         self._last_stress_result: dict[str, Any] | None = None
         self._stress: MicroStressTest | None = None
         self._speedtest_cancel: threading.Event | None = None
+        self._pending_update: dict[str, Any] | None = None
+        self._updating: bool = False
         self._oauth_cancel: threading.Event | None = None
         self._is_maximized: bool = False
         self._is_fullscreen: bool = False
@@ -494,6 +503,7 @@ class IndiServBridge:
             for k, v in sorted(CATALOGO_DICTAMENES.items(), key=lambda kv: int(kv[0]))
         ]
         return _json_safe({
+            "app_version": APP_VERSION,
             "native_os": self._native_os,
             "active_theme": self._active_theme,
             "os_price_label": OS_THEME_PRICE_LABEL,
@@ -543,6 +553,47 @@ class IndiServBridge:
             "version": VERSION_POLITICA,
             "text": POLITICA_PRIVACIDAD_TEXTO,
         }
+
+    # ── 1B. AUTO-ACTUALIZADOR OBLIGATORIO (GITHUB RELEASES + SHA-256) ────────
+
+    def check_app_update(self) -> dict:
+        """Verifica en GitHub Releases si existe una versión más reciente (fail-open offline)."""
+        res = check_for_update()
+        if res.get("ok") and res.get("update_available"):
+            self._pending_update = res
+        return _json_safe(res)
+
+    def start_app_update(self) -> dict:
+        """Descarga, valida SHA-256 e instala la actualización pendiente en segundo plano."""
+        if self._updating:
+            return {"ok": True, "in_progress": True}
+        info = self._pending_update
+        if not info or not info.get("update_available"):
+            info = check_for_update()
+            if not info.get("update_available"):
+                return {"ok": False, "error": "Ya cuentas con la última versión instalada."}
+            self._pending_update = info
+
+        self._updating = True
+
+        def _bg() -> None:
+            try:
+                res = download_and_apply_update(
+                    info,
+                    on_progress=lambda p: self._emit("update_progress", p),
+                )
+                self._emit("update_done", res)
+                if res.get("ok") and res.get("restarting"):
+                    time.sleep(0.45)
+                    try:
+                        self.window_close()
+                    except Exception:
+                        pass
+            finally:
+                self._updating = False
+
+        threading.Thread(target=_bg, daemon=True).start()
+        return {"ok": True, "started": True}
 
     # ── 2. AUTENTICACIÓN, OTP Y OAUTH ────────────────────────────────────────
 
@@ -1060,7 +1111,26 @@ class IndiServBridge:
         )
         return self.diag_get_verdict(int(df["codigo"]))
 
-    def stress_start(self, duracion_seg: float = 10.0) -> dict:
+    def baseline_mark_before(self, etiqueta: str = "Antes del servicio") -> dict:
+        hw = dict(self._hw or {})
+        score = int(calcular_health_score(hw)) if hw else 0
+        res = fijar_linea_base_manual(hw, score, etiqueta=str(etiqueta or "Antes del servicio"))
+        if res.get("ok") and isinstance(self._hw, dict):
+            self._hw["linea_base_diff"] = {
+                **(self._hw.get("linea_base_diff") if isinstance(self._hw.get("linea_base_diff"), dict) else {}),
+                "antes_manual": res.get("antes"),
+                "referencia": res.get("antes"),
+                "actual": res.get("actual"),
+                "deltas": res.get("deltas"),
+            }
+        return _json_safe(res)
+
+    def baseline_get_comparison(self) -> dict:
+        hw = dict(self._hw or {})
+        score = int(calcular_health_score(hw)) if hw else 0
+        return _json_safe(leer_comparativa_antes_despues(hw, score))
+
+    def stress_start(self, duracion_seg: float = 10.0, tipo_carga: str = "cpu") -> dict:
         if self._stress and self._stress.activo:
             self._stress.cancelar()
         try:
@@ -1068,6 +1138,9 @@ class IndiServBridge:
         except Exception:
             dur = 10.0
         dur = max(5.0, min(dur, float(getattr(MicroStressTest, "DURACION_MAX_SEG", 15.0))))
+        carga_norm = str(tipo_carga or "cpu").strip().lower()
+        if carga_norm not in ("cpu", "ram", "gpu", "combo"):
+            carga_norm = "cpu"
         cpu_name = str((self._hw or {}).get("nombre_cpu") or platform.processor() or "Procesador Detectado")
         self._last_stress_result = None
 
@@ -1081,11 +1154,13 @@ class IndiServBridge:
             callback_muestra=lambda m: self._emit("stress_sample", m),
             duracion_seg=dur,
             cpu_nombre=cpu_name,
+            tipo_carga=carga_norm,
         )
         self._stress.iniciar()
         return {
             "ok": True,
             "duracion_seg": dur,
+            "tipo_carga": carga_norm,
             "workers": self._stress.n_workers,
             "ram_min_libre_pct": MicroStressTest.RAM_MIN_LIBRE_PCT,
             "umbral_pct": MicroStressTest.THROTTLE_UMBRAL_PCT,
@@ -1103,17 +1178,29 @@ class IndiServBridge:
         if not res or res.get("cancelado") or "error" in res:
             return {"ok": False, "error": "Ejecuta un Micro-Stress completo antes de guardar."}
         hw = self._hw or {}
-        estado_txt = "THROTTLING DETECTADO" if res.get("throttling") else "ESTABLE"
+        modo_lbl = {
+            "cpu": "CPU",
+            "ram": "RAM",
+            "gpu": "GPU",
+            "combo": "Combinado (CPU+RAM+GPU)",
+        }.get(str(res.get("tipo_carga") or "cpu").lower(), "CPU")
+        estado_txt = "THROTTLING / ALERTA" if res.get("throttling") else "ESTABLE"
         ficha = EvaluadorTelemetria.generar_ficha_cpuz_texto(hw)
         t_id = generate_secure_ticket_id(self._dni, "STRESS")
+        temp_part = f" · Temp máx {res['temp_max_c']}°C" if res.get("temp_max_c") is not None else ""
+        ram_part = (
+            f" · RAM {res.get('ram_mb_s', 0)} MB/s ({res.get('ram_errors', 0)} err)"
+            if str(res.get("tipo_carga") or "") in ("ram", "combo")
+            else ""
+        )
         diag = {
             "codigo": 302 if res.get("throttling") else 0,
-            "tipo_evento": "Micro-Stress CPU",
-            "categoria": f"Micro-Stress CPU ({estado_txt})",
+            "tipo_evento": f"Micro-Stress {modo_lbl}",
+            "categoria": f"Micro-Stress {modo_lbl} ({estado_txt})",
             "subcategoria": (
                 f"{res.get('rendimiento_avg_mops', 0)} Mops/s · "
                 f"Freq prom. {res.get('freq_avg_ghz', 0)} GHz · "
-                f"Uso máx. {res.get('uso_max_pct', 0)}%"
+                f"Uso máx. {res.get('uso_max_pct', 0)}%{temp_part}{ram_part}"
             ),
             "solucion": f"{res.get('diagnostico', 'Benchmark completado.')}\n\n{ficha}",
         }

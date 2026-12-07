@@ -17,6 +17,9 @@ import {
   Search,
   RotateCcw,
   Wrench,
+  BatteryCharging,
+  Flag,
+  ArrowLeftRight,
 } from "lucide-react";
 import { callApi, subscribeEvent } from "../lib/bridge";
 import {
@@ -94,6 +97,60 @@ export function GeneralView({
       ? `${batD.salud_bateria_pct}% vida`
       : String(batD.plan_energia || "N/D").slice(0, 22);
   const rstOk = Boolean(rstD.ok) && !rstD.alerta_sin_reciente;
+
+  const [beforeCompare, setBeforeCompare] = useState(null);
+  const [markingBefore, setMarkingBefore] = useState(false);
+  const [beforeMsg, setBeforeMsg] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    callApi("baseline_get_comparison").then((r) => {
+      if (alive && r?.ok) setBeforeCompare(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [score, hw.arranque_resumen?.habilitadas, hw.eventos_criticos?.total_criticos]);
+
+  async function handleMarkBefore() {
+    setMarkingBefore(true);
+    const r = await callApi("baseline_mark_before", "Antes del servicio");
+    setMarkingBefore(false);
+    if (r?.ok) {
+      setBeforeCompare({
+        ok: true,
+        origen: "manual",
+        tiene_antes_manual: true,
+        antes: r.antes,
+        actual: r.actual,
+        deltas: r.deltas,
+      });
+      setBeforeMsg(r.mensaje || "Punto 'Antes' guardado.");
+    } else {
+      setBeforeMsg(r?.error || "No se pudo guardar el punto de referencia.");
+    }
+  }
+
+  const batHealth = batD.salud_bateria_pct != null ? Number(batD.salud_bateria_pct) : null;
+  const batStatus =
+    batHealth == null
+      ? { label: "SIN LECTURA", tone: "info", advice: "Ejecuta el escaneo profundo para leer capacidad real de celdas." }
+      : batHealth >= 80
+      ? { label: "ÓPTIMA", tone: "ok", advice: "Batería en excelente estado; conserva más del 80% de su capacidad original." }
+      : batHealth >= 60
+      ? { label: "DESGASTE MODERADO", tone: "warn", advice: "Autonomía reducida; útil aún, pero conviene calibrar o planificar reemplazo." }
+      : { label: "REEMPLAZO RECOMENDADO", tone: "err", advice: "Desgaste severo (< 60%). Recomienda al cliente reemplazo de batería." };
+
+  const compAntes = beforeCompare?.antes || lbD.referencia || lbD.previo || null;
+  const compActual = beforeCompare?.actual || lbD.actual || {
+    fecha: "Actual",
+    health_score: score,
+    c_libre_gb: (hw.particiones || []).find((p) => String(p.letra || "").toUpperCase().startsWith("C"))?.libre_gb ?? null,
+    startup_habilitadas: hw.arranque_resumen?.habilitadas ?? 0,
+    errores_14d: hw.eventos_criticos?.total_criticos ?? 0,
+    bateria_salud_pct: batHealth,
+  };
+  const compDeltas = beforeCompare?.deltas || lbD.deltas || {};
 
   return (
     <div className="space-y-4">
@@ -285,6 +342,134 @@ export function GeneralView({
             </div>
           </Card>
         </div>
+      </div>
+
+      {/* Ficha de Batería (laptops) + Comparador Antes vs Después del Servicio */}
+      <div className={`grid gap-4 ${batD.tiene_bateria ? "grid-cols-12" : "grid-cols-1"}`}>
+        {batD.tiene_bateria && (
+          <Card className="col-span-5">
+            <SectionHeading
+              title="Desgaste Real de Batería"
+              subtitle={batD.conectada ? `Conectada · ${batD.carga_pct ?? "?"}% carga` : `En batería · ${batD.carga_pct ?? "?"}% carga`}
+              badge={<Badge tone={batStatus.tone}>{batStatus.label}</Badge>}
+            />
+            {batHealth != null ? (
+              <MeterBar
+                label="Salud de celdas vs diseño original"
+                pct={Math.min(100, Math.max(0, batHealth))}
+                rightText={`${batHealth.toFixed(1)}%`}
+                warn={101}
+                err={101}
+              />
+            ) : (
+              <div className="text-[12px] text-[var(--text-dim)] mb-2">
+                Capacidad de diseño aún no reportada por el firmware ACPI.
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-2 mt-3">
+              <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
+                <div className="text-[10.5px] text-[var(--text-dim)]">Diseño (fábrica)</div>
+                <div className="text-[13px] font-semibold font-mono-tabular text-[var(--text)]">
+                  {batD.design_mwh ? `${Number(batD.design_mwh).toLocaleString()} mWh` : "N/D"}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
+                <div className="text-[10.5px] text-[var(--text-dim)]">Capacidad actual</div>
+                <div className="text-[13px] font-semibold font-mono-tabular text-[var(--accent)]">
+                  {batD.full_mwh ? `${Number(batD.full_mwh).toLocaleString()} mWh` : "N/D"}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
+                <div className="text-[10.5px] text-[var(--text-dim)]">Ciclos de carga</div>
+                <div className="text-[13px] font-semibold font-mono-tabular text-[var(--text)]">
+                  {batD.ciclos != null ? batD.ciclos : "N/D"}
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11.5px] text-[var(--text-sec)] flex items-start gap-2">
+              <BatteryCharging className="w-4 h-4 shrink-0 text-[var(--accent)] mt-0.5" />
+              <span>{batStatus.advice}</span>
+            </div>
+          </Card>
+        )}
+
+        <Card className={batD.tiene_bateria ? "col-span-7" : ""}>
+          <SectionHeading
+            title="Comparador Antes vs Después del Servicio"
+            subtitle={
+              compAntes
+                ? `Referencia (${beforeCompare?.tiene_antes_manual ? "Punto 'Antes' fijado" : "Escaneo previo"}): ${compAntes.fecha}`
+                : "Fija un punto 'Antes' antes de limpiar, optimizar o cambiar piezas."
+            }
+            right={
+              <Button size="xs" variant="primary" disabled={markingBefore} onClick={handleMarkBefore}>
+                <Flag className="w-3.5 h-3.5" />
+                {markingBefore ? "Guardando…" : "Fijar punto 'Antes'"}
+              </Button>
+            }
+          />
+          {beforeMsg && (
+            <div className="mb-2.5 px-2.5 py-1.5 rounded-lg bg-[var(--accent)]/12 border border-[var(--accent)]/30 text-[11.5px] text-[var(--accent)]">
+              {beforeMsg}
+            </div>
+          )}
+          <div className="grid grid-cols-4 gap-2.5">
+            {[
+              {
+                label: "Score de Salud",
+                before: compAntes?.health_score != null ? `${compAntes.health_score}` : "—",
+                after: `${compActual?.health_score ?? score}`,
+                delta: compDeltas.health_score,
+                unit: " pts",
+                goodPositive: true,
+              },
+              {
+                label: "Espacio libre C:",
+                before: compAntes?.c_libre_gb != null ? `${compAntes.c_libre_gb} GB` : "—",
+                after: compActual?.c_libre_gb != null ? `${compActual.c_libre_gb} GB` : "—",
+                delta: compDeltas.c_libre_gb,
+                unit: " GB",
+                goodPositive: true,
+              },
+              {
+                label: "Apps en inicio",
+                before: compAntes?.startup_habilitadas != null ? `${compAntes.startup_habilitadas}` : "—",
+                after: `${compActual?.startup_habilitadas ?? 0}`,
+                delta: compDeltas.startup_habilitadas,
+                unit: "",
+                goodPositive: false,
+              },
+              {
+                label: "Errores crít. 14d",
+                before: compAntes?.errores_14d != null ? `${compAntes.errores_14d}` : "—",
+                after: `${compActual?.errores_14d ?? 0}`,
+                delta: compDeltas.errores_14d,
+                unit: "",
+                goodPositive: false,
+              },
+            ].map((m) => {
+              const hasDelta = m.delta != null && Number.isFinite(Number(m.delta)) && Number(m.delta) !== 0;
+              const numDelta = Number(m.delta || 0);
+              const isGood = m.goodPositive ? numDelta > 0 : numDelta < 0;
+              const tone = !hasDelta ? "neutral" : isGood ? "ok" : "warn";
+              return (
+                <div key={m.label} className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
+                  <div className="text-[10.5px] text-[var(--text-dim)]">{m.label}</div>
+                  <div className="mt-1 flex items-baseline justify-between gap-1 font-mono-tabular">
+                    <span className="text-[11.5px] text-[var(--text-sec)]">{m.before}</span>
+                    <ArrowLeftRight className="w-3 h-3 text-[var(--text-dim)] shrink-0" />
+                    <span className="text-[13.5px] font-bold text-[var(--text)]">{m.after}</span>
+                  </div>
+                  <div className="mt-1.5">
+                    <Badge tone={tone}>
+                      {hasDelta ? `${numDelta > 0 ? "+" : ""}${numDelta}${m.unit}` : "Sin cambio"}
+                    </Badge>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   GitBranch,
   Play,
@@ -15,6 +15,10 @@ import {
   Map,
   Activity,
   Wrench,
+  Flame,
+  Layers,
+  MemoryStick,
+  Monitor,
 } from "lucide-react";
 import { callApi, subscribeEvent } from "../lib/bridge";
 import { Badge, Button, Card, KpiCard, MeterBar, SectionHeading, SkeletonPanel } from "../components/Primitives";
@@ -656,11 +660,178 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
   );
 }
 
-// ── 4. MICRO-STRESS TEST CPU (KERNEL C SIN GIL + GRÁFICA REAL + GUARDAR NUBE) ─
+// ── 4. MICRO-STRESS TEST MULTI-MODO (CPU / RAM / GPU / COMBINADO + TÉRMICA) ─
 
-function StressDualChart({ usoSeries, mopsSeries }) {
+function GpuWebGLStressCanvas({ active, onStats }) {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const gl = canvas.getContext("webgl", { antialias: false, powerPreference: "high-performance" });
+    if (!gl) {
+      onStats?.({ fps: 0, renderer: "WebGL no disponible" });
+      return undefined;
+    }
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "GPU WebGL") : "GPU WebGL";
+
+    const vsSrc = `
+      attribute vec2 p;
+      void main() { gl_Position = vec4(p, 0.0, 1.0); }
+    `;
+    const fsSrc = `
+      precision highp float;
+      uniform float u_t;
+      uniform vec2 u_res;
+      void main() {
+        vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+        vec3 col = vec3(0.0);
+        for (int i = 0; i < 48; i++) {
+          float fi = float(i) * 0.17 + u_t * 1.4;
+          vec2 q = uv * (1.8 + 0.35 * sin(fi));
+          float d = length(vec2(sin(q.x * 3.1 + fi), cos(q.y * 3.1 - fi)));
+          col += vec3(0.025 / (abs(d - 0.55) + 0.03)) * vec3(0.25 + 0.75 * sin(fi), 0.65, 0.95);
+        }
+        gl_FragColor = vec4(clamp(col * 0.14, 0.0, 1.0), 1.0);
+      }
+    `;
+    const compile = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const locP = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(locP);
+    gl.vertexAttribPointer(locP, 2, gl.FLOAT, false, 0, 0);
+    const locT = gl.getUniformLocation(prog, "u_t");
+    const locRes = gl.getUniformLocation(prog, "u_res");
+
+    let rafId = 0;
+    let frames = 0;
+    let lastReport = performance.now();
+    const startMs = lastReport;
+
+    const tick = (now) => {
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform1f(locT, (now - startMs) * 0.001);
+      gl.uniform2f(locRes, canvas.width, canvas.height);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      frames += 1;
+      if (now - lastReport >= 500) {
+        const fps = Math.round((frames * 1000) / Math.max(1, now - lastReport));
+        onStats?.({ fps, renderer });
+        frames = 0;
+        lastReport = now;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      try {
+        gl.deleteBuffer(buf);
+        gl.deleteProgram(prog);
+      } catch {
+        // ignore cleanup errors
+      }
+    };
+  }, [active, onStats]);
+
+  if (!active) return null;
+  return (
+    <div className="rounded-xl overflow-hidden border border-[var(--border)] bg-black/60 relative">
+      <canvas ref={canvasRef} width={384} height={110} className="w-full h-[96px] block" />
+      <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 text-[10.5px] font-mono-tabular text-[var(--accent)]">
+        SHADER WEBGL ACTIVO (48 iter/px)
+      </div>
+    </div>
+  );
+}
+
+function ThermalFreqChart({ freqSeries, tempSeries }) {
   const W = 420;
-  const H = 138;
+  const H = 128;
+  const validFreqs = freqSeries.filter((v) => v > 0);
+  const maxFreq = Math.max(4.5, ...validFreqs, 1);
+  const validTemps = tempSeries.filter((v) => v != null && v > 0);
+  const hasTemp = validTemps.length >= 2;
+  const maxTemp = Math.max(100, ...validTemps);
+
+  const toPath = (arr, maxVal, minVal = 0) => {
+    const pts = arr
+      .map((v, i) => ({ v, i }))
+      .filter((p) => p.v != null && Number.isFinite(p.v));
+    if (pts.length < 2) return "";
+    const span = Math.max(0.001, maxVal - minVal);
+    return pts
+      .map((p, idx) => {
+        const x = (p.i / Math.max(1, arr.length - 1)) * (W - 12) + 6;
+        const norm = Math.max(0, Math.min(1, (p.v - minVal) / span));
+        const y = H - 8 - norm * (H - 18);
+        return `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      })
+      .join(" ");
+  };
+
+  const freqPath = toPath(freqSeries, maxFreq, 0);
+  const tempPath = toPath(tempSeries, maxTemp, 20);
+  const lastTemp = validTemps.length ? validTemps[validTemps.length - 1] : null;
+  const lastFreq = validFreqs.length ? validFreqs[validFreqs.length - 1] : null;
+
+  return (
+    <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3">
+      <div className="flex items-center justify-between text-[11px] mb-2">
+        <span className="font-semibold text-[var(--text)] flex items-center gap-1.5">
+          <Flame className="w-3.5 h-3.5 text-[var(--warn)]" /> Curva Térmica (°C vs GHz)
+        </span>
+        <div className="flex items-center gap-3 font-mono-tabular">
+          <span className="text-[var(--warn)]">━ {lastTemp != null ? `${lastTemp.toFixed(0)}°C` : "°C (N/D)"}</span>
+          <span className="text-[var(--ok)]">━ {lastFreq != null ? `${lastFreq.toFixed(2)} GHz` : "GHz"}</span>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[128px] block">
+        {[0.25, 0.5, 0.75].map((f, i) => (
+          <line key={i} x1="6" y1={H - 8 - f * (H - 18)} x2={W - 6} y2={H - 8 - f * (H - 18)} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
+        ))}
+        {/* Línea de referencia 88°C */}
+        <line
+          x1="6"
+          y1={H - 8 - ((88 - 20) / Math.max(1, maxTemp - 20)) * (H - 18)}
+          x2={W - 6}
+          y2={H - 8 - ((88 - 20) / Math.max(1, maxTemp - 20)) * (H - 18)}
+          stroke="var(--err)"
+          strokeOpacity="0.4"
+          strokeDasharray="4 4"
+          strokeWidth="1"
+        />
+        {freqPath && <path d={freqPath} fill="none" stroke="var(--ok)" strokeWidth="2.1" strokeLinecap="round" />}
+        {hasTemp && tempPath && <path d={tempPath} fill="none" stroke="var(--warn)" strokeWidth="2.3" strokeLinecap="round" />}
+        {freqSeries.length < 2 && (
+          <text x={W / 2} y={H / 2} textAnchor="middle" fill="var(--text-dim)" fontSize="11" className="font-mono-tabular">
+            Inicia el test para monitorear temperatura y reloj en vivo…
+          </text>
+        )}
+      </svg>
+    </div>
+  );
+}
+
+function StressDualChart({ usoSeries, mopsSeries, tipoCarga }) {
+  const W = 420;
+  const H = 128;
   const maxMops = Math.max(10, ...mopsSeries, 1);
 
   const toPath = (arr, maxVal) => {
@@ -676,25 +847,26 @@ function StressDualChart({ usoSeries, mopsSeries }) {
 
   const usoPath = toPath(usoSeries, 100);
   const mopsPath = toPath(mopsSeries, maxMops);
+  const rightLbl = tipoCarga === "ram" ? "MB/s RAM" : "Mops/s";
 
   return (
     <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3">
       <div className="flex items-center justify-between text-[11px] mb-2">
-        <span className="font-semibold text-[var(--text)]">Curva en tiempo real (Mops/s y % Uso CPU)</span>
+        <span className="font-semibold text-[var(--text)]">Rendimiento y Carga en vivo</span>
         <div className="flex items-center gap-3 font-mono-tabular">
-          <span className="text-[var(--accent)]">━ Mops/s</span>
+          <span className="text-[var(--accent)]">━ {rightLbl}</span>
           <span className="text-[var(--violet)]">━ Uso CPU %</span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[138px] block">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[128px] block">
         {[0.25, 0.5, 0.75].map((f, i) => (
           <line key={i} x1="6" y1={H - 8 - f * (H - 18)} x2={W - 6} y2={H - 8 - f * (H - 18)} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
         ))}
-        {usoPath && <path d={usoPath} fill="none" stroke="var(--violet)" strokeWidth="2.2" strokeLinecap="round" />}
+        {usoPath && <path d={usoPath} fill="none" stroke="var(--violet)" strokeWidth="2.1" strokeLinecap="round" />}
         {mopsPath && <path d={mopsPath} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round" />}
         {usoSeries.length < 2 && (
           <text x={W / 2} y={H / 2} textAnchor="middle" fill="var(--text-dim)" fontSize="11" className="font-mono-tabular">
-            Pulsa "Iniciar Stress Test" para graficar carga y Mops/s…
+            Pulsa "Iniciar Test" para graficar carga y rendimiento…
           </text>
         )}
       </svg>
@@ -702,18 +874,33 @@ function StressDualChart({ usoSeries, mopsSeries }) {
   );
 }
 
+const STRESS_MODES = [
+  { id: "cpu", label: "CPU", icon: Cpu, desc: "Kernel C SHA256+FPU (~90%)" },
+  { id: "ram", label: "RAM", icon: MemoryStick, desc: "Integridad XOR y ancho de banda" },
+  { id: "gpu", label: "GPU", icon: Monitor, desc: "Shader WebGL + sensores GPU" },
+  { id: "combo", label: "Combinado", icon: Layers, desc: "CPU + RAM + GPU simultáneo" },
+];
+
 export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
   const hw = hwState?.hw || {};
+  const [tipoCarga, setTipoCarga] = useState("cpu");
   const [duracion, setDuracion] = useState(10);
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState("");
+  const [gpuWebglStats, setGpuWebglStats] = useState({ fps: 0, renderer: "" });
   const [sample, setSample] = useState({
     t: 0,
     freq_ghz: Number(hw.frecuencia_actual_ghz || 0),
     uso_pct: Number(hw.uso_cpu_total || 0),
     mops: 0,
     ram_libre_pct: Math.max(0, 100 - Number(hw.ram_uso_pct || 0)),
+    ram_mb_s: 0,
+    ram_errors: 0,
+    ram_tested_mb: 0,
+    temp_c: null,
+    gpu_temp_c: null,
+    gpu_load_pct: null,
     progreso: 0,
     estado: "EN ESPERA",
     caida_pct: 0,
@@ -721,10 +908,12 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
   });
   const [usoSeries, setUsoSeries] = useState([]);
   const [mopsSeries, setMopsSeries] = useState([]);
+  const [freqSeries, setFreqSeries] = useState([]);
+  const [tempSeries, setTempSeries] = useState([]);
   const [logs, setLogs] = useState([
-    "Listo para iniciar Micro-Stress Test universal (~90% con kernel C SHA256+FPU sin GIL).",
-    `Procesador detectado: ${hw.nombre_cpu || "CPU"} · Hilos lógicos: ${hw.nucleos || "?"}`,
-    "Guardia de seguridad activa: detiene automáticamente si RAM libre < 15%.",
+    "Listo para iniciar Stress Test multi-modo (CPU / RAM / GPU / Combinado).",
+    `Procesador detectado: ${hw.nombre_cpu || "CPU"} · Hilos lógicos: ${hw.nucleos || "?"} · GPU: ${hw.gpu_principal || "Detectada"}`,
+    "Guardia de seguridad activa: detiene automáticamente si RAM libre < 15% o Temp ≥ 95°C.",
   ]);
   const [verdict, setVerdict] = useState(null);
 
@@ -733,20 +922,31 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
       const fGhz = (Number(m.freq_mhz || 0) / 1000) || Number(m.freq_ghz || 0);
       const uso = Number(m.uso_pct ?? m.uso_cpu ?? 0);
       const mops = Number(m.mops ?? 0);
+      const ramMbS = Number(m.ram_mb_s ?? 0);
+      const tempC = m.temp_c != null ? Number(m.temp_c) : null;
       const progPct = Number(m.progreso ?? 0) <= 1 ? Number(m.progreso ?? 0) * 100 : Number(m.progreso ?? 0);
+      const modeNow = String(m.tipo_carga || "cpu");
       setSample({
         t: Number(m.t || 0),
         freq_ghz: fGhz,
         uso_pct: uso,
         mops,
         ram_libre_pct: Number(m.ram_libre_pct ?? 0),
+        ram_mb_s: ramMbS,
+        ram_errors: Number(m.ram_errors ?? 0),
+        ram_tested_mb: Number(m.ram_tested_mb ?? 0),
+        temp_c: tempC,
+        gpu_temp_c: m.gpu_temp_c != null ? Number(m.gpu_temp_c) : null,
+        gpu_load_pct: m.gpu_load_pct != null ? Number(m.gpu_load_pct) : null,
         progreso: Math.min(100, Math.max(0, progPct)),
         estado: String(m.estado || "ESTABLE").toUpperCase(),
         caida_pct: Number(m.caida_pct || 0),
         workers: Number(m.workers || 0),
       });
       setUsoSeries((prev) => [...prev.slice(-31), uso]);
-      setMopsSeries((prev) => [...prev.slice(-31), mops]);
+      setMopsSeries((prev) => [...prev.slice(-31), modeNow === "ram" ? ramMbS : mops]);
+      setFreqSeries((prev) => [...prev.slice(-31), fGhz]);
+      setTempSeries((prev) => [...prev.slice(-31), tempC]);
     });
     const u2 = subscribeEvent("stress_log", (p) => {
       const msg = String(p?.message || "").trimEnd();
@@ -768,16 +968,18 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
       } else if (r?.cancelado) {
         pushToast("Micro-Stress cancelado por el operador.", "info");
       } else {
+        const tempTxt = r?.temp_max_c != null ? ` · Temp máx: ${r.temp_max_c}°C` : "";
+        const ramTxt = r?.tipo_carga === "ram" || r?.tipo_carga === "combo" ? ` · RAM: ${r.ram_mb_s} MB/s (${r.ram_errors} err)` : "";
         setLogs((prev) => [
           ...prev,
           "──────────────────────────────────────────────────────────",
           r?.diagnostico || "Análisis completado.",
-          `Freq. máx/mín/prom: ${r?.freq_max_ghz} / ${r?.freq_min_ghz} / ${r?.freq_avg_ghz} GHz · Rendimiento: ${r?.rendimiento_avg_mops} Mops/s (índice ${r?.indice_rendimiento}) · Uso máx: ${r?.uso_max_pct}%`,
+          `Freq. máx/mín/prom: ${r?.freq_max_ghz} / ${r?.freq_min_ghz} / ${r?.freq_avg_ghz} GHz · Uso máx: ${r?.uso_max_pct}%${tempTxt}${ramTxt}`,
         ]);
         pushToast(
           r?.throttling
-            ? `Throttling detectado (caída ${r?.caida_rendimiento_pct || r?.caida_pct || 0}%).`
-            : `CPU térmicamente estable · ${r?.rendimiento_avg_mops || 0} Mops/s.`,
+            ? `Alerta térmica o de estabilidad detectada en modo ${String(r?.tipo_carga || "CPU").toUpperCase()}.`
+            : `Stress ${String(r?.tipo_carga || "CPU").toUpperCase()} completado sin fallos.`,
           r?.throttling ? "warn" : "ok"
         );
       }
@@ -790,17 +992,21 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
   }, [pushToast]);
 
   async function start() {
-    setLogs([`Iniciando workers de estrés de CPU (${duracion} s)…`]);
+    const modoObj = STRESS_MODES.find((m) => m.id === tipoCarga) || STRESS_MODES[0];
+    setLogs([`Iniciando Stress Test ${modoObj.label} (${modoObj.desc}) · ${duracion} s…`]);
     setUsoSeries([]);
     setMopsSeries([]);
+    setFreqSeries([]);
+    setTempSeries([]);
+    setGpuWebglStats({ fps: 0, renderer: "" });
     setVerdict(null);
     setSavedId("");
-    setSample((prev) => ({ ...prev, t: 0, progreso: 0, estado: "CARGANDO" }));
+    setSample((prev) => ({ ...prev, t: 0, progreso: 0, estado: "CARGANDO", ram_errors: 0, ram_mb_s: 0 }));
     setRunning(true);
-    const res = await callApi("stress_start", duracion);
+    const res = await callApi("stress_start", duracion, tipoCarga);
     if (!res?.ok) {
       setRunning(false);
-      const errMsg = res?.error || "No se pudo iniciar Micro-Stress CPU.";
+      const errMsg = res?.error || "No se pudo iniciar Micro-Stress.";
       setLogs((prev) => [...prev, `[ERROR] ${errMsg}`]);
       pushToast(errMsg, "err");
     }
@@ -827,20 +1033,51 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
   }
 
   const estadoTone =
-    verdict?.throttling || sample.estado.includes("THROTTLING")
+    verdict?.throttling || verdict?.throttling_termico || sample.estado.includes("THROTTLING") || sample.estado.includes("ERROR")
       ? "var(--err)"
       : running
       ? "var(--accent)"
       : "var(--ok)";
 
+  const kpi3 = (() => {
+    if (tipoCarga === "ram") {
+      const mbs = running ? sample.ram_mb_s : verdict?.ram_mb_s ?? sample.ram_mb_s;
+      const errs = running ? sample.ram_errors : verdict?.ram_errors ?? sample.ram_errors;
+      return {
+        label: "Integridad / Ancho RAM",
+        value: mbs > 0 ? `${Number(mbs).toFixed(0)} MB/s` : "— MB/s",
+        sub: `${errs} errores · ${sample.ram_tested_mb || verdict?.ram_tested_mb || 0} MB verif.`,
+        toneColor: errs > 0 ? "var(--err)" : "var(--ok)",
+      };
+    }
+    if (tipoCarga === "gpu") {
+      const gLoad = sample.gpu_load_pct ?? verdict?.gpu_load_max_pct;
+      return {
+        label: "Carga GPU / WebGL",
+        value: gLoad != null ? `${Math.round(gLoad)}%` : gpuWebglStats.fps > 0 ? `${gpuWebglStats.fps} FPS` : "—",
+        sub: sample.gpu_temp_c != null ? `Temp GPU: ${sample.gpu_temp_c}°C` : gpuWebglStats.renderer || "Shader 3D en vivo",
+        toneColor: "var(--accent)",
+      };
+    }
+    const mopsVal = running ? sample.mops : verdict?.rendimiento_avg_mops ?? sample.mops;
+    return {
+      label: "Rendimiento Real",
+      value: mopsVal > 0 ? `${Number(mopsVal).toFixed(2)} Mops/s` : "— Mops/s",
+      sub: tipoCarga === "combo" ? `RAM ${sample.ram_errors} err · GPU ${gpuWebglStats.fps || 0} FPS` : "Kernel C SHA256 + FPU",
+      toneColor: "var(--ok)",
+    };
+  })();
+
+  const tempNow = sample.temp_c ?? verdict?.temp_max_c;
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-4 gap-3">
         <KpiCard
-          label="Frecuencia CPU"
+          label="Frecuencia / Temp."
           value={`${Number(sample.freq_ghz).toFixed(2)} GHz`}
-          sub={sample.workers ? `Hilos activos: ${sample.workers}` : "Reloj instantáneo"}
-          toneColor="var(--accent)"
+          sub={tempNow != null ? `Temp: ${Number(tempNow).toFixed(1)} °C · Hilos: ${sample.workers}` : `Hilos activos: ${sample.workers || hw.nucleos || "?"}`}
+          toneColor={tempNow != null && tempNow >= 88 ? "var(--err)" : "var(--accent)"}
         />
         <KpiCard
           label="Carga CPU"
@@ -848,12 +1085,7 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
           sub={`RAM libre: ${Number(sample.ram_libre_pct).toFixed(1)}%`}
           toneColor={sample.uso_pct >= 82 ? "var(--ok)" : "var(--violet)"}
         />
-        <KpiCard
-          label="Rendimiento Real"
-          value={sample.mops > 0 || verdict?.rendimiento_avg_mops ? `${Number(running ? sample.mops : verdict?.rendimiento_avg_mops ?? sample.mops).toFixed(2)} Mops/s` : "— Mops/s"}
-          sub="Kernel C SHA256 + FPU"
-          toneColor="var(--ok)"
-        />
+        <KpiCard label={kpi3.label} value={kpi3.value} sub={kpi3.sub} toneColor={kpi3.toneColor} />
         <KpiCard
           label="Estado / Seguridad"
           value={
@@ -862,15 +1094,15 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
               : verdict
               ? verdict.cancelado
                 ? "CANCELADO"
-                : verdict.throttling
+                : verdict.throttling || verdict.throttling_termico
                 ? "THROTTLING"
                 : "ESTABLE"
               : "EN ESPERA"
           }
           sub={
             verdict && !verdict.cancelado && !verdict.error
-              ? `Índice ${verdict.indice_rendimiento || 0} pts`
-              : "Guardia RAM > 15% libre"
+              ? `Índice ${verdict.indice_rendimiento || 0} pts${verdict.temp_max_c != null ? ` · Máx ${verdict.temp_max_c}°C` : ""}`
+              : "Guardia RAM > 15% · Temp < 95°C"
           }
           toneColor={estadoTone}
         />
@@ -878,14 +1110,14 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
 
       <Card>
         <SectionHeading
-          title="Micro-Stress Test — Benchmark Universal de CPU (~90%)"
-          subtitle={`${hw.nombre_cpu || "Procesador"} · Kernel C sin GIL · Umbral throttling ≥ 15%`}
+          title="Micro-Stress Test — Diagnóstico Profundo Multi-Modo"
+          subtitle={`${hw.nombre_cpu || "Procesador"} · ${hw.gpu_principal || "GPU"} · Umbral throttling ≥ 15% o ≥ 90°C`}
           right={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex p-0.5 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]">
                 {[
                   [5, "5 s"],
-                  [10, "10 s (Estándar)"],
+                  [10, "10 s"],
                   [15, "15 s"],
                 ].map(([sec, lbl]) => (
                   <button
@@ -909,15 +1141,42 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
                 </Button>
               ) : (
                 <Button variant="primary" size="sm" onClick={start}>
-                  <Cpu className="w-3.5 h-3.5" /> {verdict ? "Reiniciar Test" : "Iniciar Test"}
+                  <Play className="w-3.5 h-3.5" /> {verdict ? "Reiniciar Test" : "Iniciar Test"}
                 </Button>
               )}
             </div>
           }
         />
 
+        {/* Selector de modo: CPU / RAM / GPU / Combinado */}
+        <div className="grid grid-cols-4 gap-2 mb-3">
+          {STRESS_MODES.map((m) => {
+            const Icon = m.icon;
+            const active = tipoCarga === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                disabled={running}
+                onClick={() => setTipoCarga(m.id)}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                  active
+                    ? "bg-[var(--accent)]/12 border-[var(--accent)] text-[var(--text)]"
+                    : "bg-[var(--surface)] border-[var(--border)] text-[var(--text-sec)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <div className="flex items-center gap-2 text-[12.5px] font-semibold">
+                  <Icon className={`w-4 h-4 ${active ? "text-[var(--accent)]" : "text-[var(--text-dim)]"}`} />
+                  <span>{m.label}</span>
+                </div>
+                <div className="text-[11px] text-[var(--text-dim)] mt-0.5 truncate">{m.desc}</div>
+              </button>
+            );
+          })}
+        </div>
+
         <MeterBar
-          label="Progreso del Benchmark"
+          label={`Progreso del Benchmark (${tipoCarga.toUpperCase()})`}
           pct={running ? sample.progreso : verdict && !verdict.cancelado ? 100 : 0}
           rightText={`${Number(running ? sample.t : verdict && !verdict.cancelado ? duracion : 0).toFixed(1)} s / ${duracion}.0 s`}
           warn={101}
@@ -926,20 +1185,19 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
 
         <div className="grid grid-cols-12 gap-4 mt-4">
           <div className="col-span-5 space-y-3">
-            <StressDualChart usoSeries={usoSeries} mopsSeries={mopsSeries} />
-            <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11.5px] text-[var(--text-sec)] space-y-1">
-              <div className="font-semibold text-[var(--text)]">Garantías de seguridad y potencia activas:</div>
-              <div>• Kernel C SHA256+FPU sin GIL compatible con cualquier CPU (~90% carga)</div>
-              <div>• Guardia real: detiene si RAM libre &lt; 15% y suaviza línea base</div>
-              <div>• Cancelación inmediata en memoria sin procesos huérfanos</div>
-            </div>
+            <ThermalFreqChart freqSeries={freqSeries} tempSeries={tempSeries} />
+            <StressDualChart usoSeries={usoSeries} mopsSeries={mopsSeries} tipoCarga={tipoCarga} />
+            <GpuWebGLStressCanvas
+              active={running && (tipoCarga === "gpu" || tipoCarga === "combo")}
+              onStats={setGpuWebglStats}
+            />
           </div>
 
           <div className="col-span-7 flex flex-col gap-3">
             {verdict && !verdict.error && (
               <div
                 className={`p-3 rounded-xl border text-[12px] whitespace-pre-wrap ${
-                  verdict.throttling
+                  verdict.throttling || verdict.throttling_termico
                     ? "bg-[var(--warn-soft)] border-[var(--warn)]/40 text-[var(--text)]"
                     : "bg-[var(--ok-soft)] border-[var(--ok)]/35 text-[var(--text)]"
                 }`}
@@ -947,9 +1205,15 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
                 {verdict.diagnostico}
               </div>
             )}
-            <pre className="flex-1 p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] font-mono-tabular text-[11.5px] text-[var(--text-sec)] h-[220px] overflow-y-auto whitespace-pre-wrap">
+            <pre className="flex-1 p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] font-mono-tabular text-[11.5px] text-[var(--text-sec)] min-h-[220px] max-h-[300px] overflow-y-auto whitespace-pre-wrap">
               {logs.join("\n")}
             </pre>
+            <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11px] text-[var(--text-sec)] flex flex-wrap gap-x-4 gap-y-1">
+              <span>• Guardia RAM libre &lt; 15%</span>
+              <span>• Corte térmico ≥ 95°C</span>
+              <span>• RAM acotada ≤ 10% libre</span>
+              <span>• Cancelación instantánea sin procesos huérfanos</span>
+            </div>
           </div>
         </div>
 

@@ -1310,10 +1310,23 @@ def _ruta_historial_linea_base() -> Path:
     return carpeta / "baseline_history.json"
 
 
-def registrar_y_comparar_linea_base(hw: dict[str, Any], score: int) -> dict[str, Any]:
-    """
-    Guarda un snapshot local anónimo (sin PII ni DNI) y calcula diferencias contra el escaneo anterior.
-    """
+def _ruta_punto_antes_servicio() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    carpeta = Path(base) / "IndiServ_Analytica"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    return carpeta / "service_before.json"
+
+
+def _escribir_json_privado(ruta: Path, data: Any) -> None:
+    ruta.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    if os.name != "nt":
+        try:
+            os.chmod(ruta, 0o600)
+        except OSError:
+            pass
+
+
+def _extraer_snapshot_metricas(hw: dict[str, Any], score: int, etiqueta: str = "") -> dict[str, Any]:
     c_libre = None
     for p in hw.get("particiones", []) or []:
         if str(p.get("letra", "")).upper().startswith("C") or str(p.get("letra", "")) == "/":
@@ -1326,9 +1339,10 @@ def registrar_y_comparar_linea_base(hw: dict[str, Any], score: int) -> dict[str,
     arr = hw.get("arranque_resumen") if isinstance(hw.get("arranque_resumen"), dict) else {}
     pnp = hw.get("pnp_reinicio") if isinstance(hw.get("pnp_reinicio"), dict) else {}
 
-    actual = {
+    return {
         "fecha": datetime.datetime.now().strftime("%d/%m/%Y %H:%M"),
         "ts": int(time.time()),
+        "etiqueta": etiqueta,
         "health_score": int(score),
         "c_libre_gb": round(c_libre, 1) if c_libre is not None else None,
         "startup_habilitadas": int(arr.get("habilitadas") or 0),
@@ -1337,6 +1351,93 @@ def registrar_y_comparar_linea_base(hw: dict[str, Any], score: int) -> dict[str,
         "errores_14d": int(evs.get("total_criticos") or 0),
         "pnp_errores": int(pnp.get("errores_criticos") or 0),
     }
+
+
+def _calcular_deltas_snapshot(actual: dict[str, Any], base_ref: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(base_ref, dict):
+        return {}
+    deltas: dict[str, Any] = {
+        "health_score": int(actual.get("health_score") or 0) - int(base_ref.get("health_score") or 0),
+        "startup_habilitadas": int(actual.get("startup_habilitadas") or 0) - int(base_ref.get("startup_habilitadas") or 0),
+        "errores_14d": int(actual.get("errores_14d") or 0) - int(base_ref.get("errores_14d") or 0),
+        "pnp_errores": int(actual.get("pnp_errores") or 0) - int(base_ref.get("pnp_errores") or 0),
+        "smart_desgaste_max": int(actual.get("smart_desgaste_max") or 0) - int(base_ref.get("smart_desgaste_max") or 0),
+    }
+    if actual.get("c_libre_gb") is not None and base_ref.get("c_libre_gb") is not None:
+        deltas["c_libre_gb"] = round(float(actual["c_libre_gb"]) - float(base_ref["c_libre_gb"]), 1)
+    else:
+        deltas["c_libre_gb"] = None
+    if actual.get("bateria_salud_pct") is not None and base_ref.get("bateria_salud_pct") is not None:
+        deltas["bateria_salud_pct"] = round(
+            float(actual["bateria_salud_pct"]) - float(base_ref["bateria_salud_pct"]), 1
+        )
+    else:
+        deltas["bateria_salud_pct"] = None
+    return deltas
+
+
+def _leer_punto_antes_guardado() -> dict[str, Any] | None:
+    ruta = _ruta_punto_antes_servicio()
+    try:
+        if ruta.is_file():
+            raw = json.loads(ruta.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(raw, dict) and raw.get("fecha"):
+                return raw
+    except Exception:
+        pass
+    return None
+
+
+def fijar_linea_base_manual(
+    hw: dict[str, Any], score: int, etiqueta: str = "Antes del servicio"
+) -> dict[str, Any]:
+    """Fija explícitamente el snapshot 'Antes del servicio' para compararlo luego del mantenimiento."""
+    snap = _extraer_snapshot_metricas(hw, score, etiqueta=etiqueta)
+    try:
+        _escribir_json_privado(_ruta_punto_antes_servicio(), snap)
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo guardar punto de referencia: {exc}"}
+    return {
+        "ok": True,
+        "antes": snap,
+        "actual": snap,
+        "deltas": _calcular_deltas_snapshot(snap, snap),
+        "mensaje": f"Punto '{etiqueta}' fijado ({snap['fecha']}).",
+    }
+
+
+def leer_comparativa_antes_despues(hw: dict[str, Any], score: int) -> dict[str, Any]:
+    """Compara la telemetría actual contra el punto 'Antes del servicio' (o el snapshot previo)."""
+    actual = _extraer_snapshot_metricas(hw, score, etiqueta="Después / Actual")
+    antes = _leer_punto_antes_guardado()
+    origen = "manual"
+    if not antes:
+        origen = "automatico"
+        ruta = _ruta_historial_linea_base()
+        try:
+            if ruta.is_file():
+                raw = json.loads(ruta.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(raw, list) and raw:
+                    antes = raw[0] if len(raw) > 1 else raw[-1]
+        except Exception:
+            antes = None
+
+    deltas = _calcular_deltas_snapshot(actual, antes)
+    return {
+        "ok": True,
+        "origen": origen,
+        "tiene_antes_manual": origen == "manual" and antes is not None,
+        "antes": antes,
+        "actual": actual,
+        "deltas": deltas,
+    }
+
+
+def registrar_y_comparar_linea_base(hw: dict[str, Any], score: int) -> dict[str, Any]:
+    """
+    Guarda un snapshot local anónimo (sin PII ni DNI) y calcula diferencias contra el escaneo anterior.
+    """
+    actual = _extraer_snapshot_metricas(hw, score)
 
     ruta = _ruta_historial_linea_base()
     hist: list[dict[str, Any]] = []
@@ -1387,15 +1488,23 @@ def registrar_y_comparar_linea_base(hw: dict[str, Any], score: int) -> dict[str,
         hist.append(actual)
         hist = hist[-15:]
         try:
-            ruta.write_text(json.dumps(hist, indent=2, ensure_ascii=False), encoding="utf-8")
+            _escribir_json_privado(ruta, hist)
         except OSError:
             pass
+
+    antes_manual = _leer_punto_antes_guardado()
+    ref_comp = antes_manual or previo or (hist[0] if hist else None)
 
     return {
         "ok": True,
         "total_snapshots": len(hist),
         "fecha_anterior": previo.get("fecha") if previo else None,
         "cambios": cambios,
+        "actual": actual,
+        "previo": previo,
+        "antes_manual": antes_manual,
+        "referencia": ref_comp,
+        "deltas": _calcular_deltas_snapshot(actual, ref_comp),
         "resumen": (
             f"Comparado vs {previo['fecha']}: " + " · ".join(cambios)
             if previo and cambios

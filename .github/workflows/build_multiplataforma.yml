@@ -139,12 +139,20 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: Checkout repositorio (leer APP_VERSION)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
       - name: Descargar ejecutables compilados
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
 
-      - name: Generar checksums SHA-256 de integridad
+      - name: Generar checksums SHA-256 y release-manifest.json
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+          GH_REF_NAME: ${{ github.ref_name }}
+          GH_REF: ${{ github.ref }}
         run: |
           sha256sum \
             artifacts/IndiServ_Analytica-Windows/IndiServ_Analytica.exe \
@@ -152,6 +160,50 @@ jobs:
             artifacts/IndiServ_Analytica-macOS/IndiServ_Analytica-macOS.zip \
             | sed 's|artifacts/[^/]*/||' > SHA256SUMS-Desktop.txt
           cat SHA256SUMS-Desktop.txt
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, re
+          from pathlib import Path
+
+          ver = "2.2.0"
+          ref = os.environ.get("GH_REF", "")
+          ref_name = os.environ.get("GH_REF_NAME", "")
+          if ref.startswith("refs/tags/") and ref_name:
+              ver = ref_name.lstrip("vV")
+          else:
+              upd_py = Path("core/updater.py")
+              if upd_py.is_file():
+                  m = re.search(r'APP_VERSION\s*:\s*str\s*=\s*"([^"]+)"', upd_py.read_text(encoding="utf-8"))
+                  if m:
+                      ver = m.group(1).strip()
+
+          repo = os.environ.get("GH_REPO", "VierickBy2008/INDISERV-PYTHON")
+          tag = ref_name if ref.startswith("refs/tags/") else "latest"
+          base_dl = f"https://github.com/{repo}/releases/download/{tag}"
+          mapping = {
+              "windows": Path("artifacts/IndiServ_Analytica-Windows/IndiServ_Analytica.exe"),
+              "linux": Path("artifacts/IndiServ_Analytica-Linux/IndiServ_Analytica-Linux"),
+              "macos": Path("artifacts/IndiServ_Analytica-macOS/IndiServ_Analytica-macOS.zip"),
+          }
+          assets = {}
+          for key, p in mapping.items():
+              h = hashlib.sha256(p.read_bytes()).hexdigest()
+              assets[key] = {
+                  "filename": p.name,
+                  "sha256": h,
+                  "size": p.stat().st_size,
+                  "url": f"{base_dl}/{p.name}",
+              }
+          manifest = {
+              "version": ver,
+              "commit": os.environ.get("GH_SHA", "")[:12],
+              "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "mandatory": True,
+              "notes": f"Versión {ver}: auto-actualizador verificado SHA-256, estrés CPU/RAM/GPU, gráfica térmica en vivo, desgaste de batería y comparador Antes/Después.",
+              "assets": assets,
+          }
+          Path("release-manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+          print(Path("release-manifest.json").read_text(encoding="utf-8"))
+          PY
 
       - name: Generar atestación criptográfica SLSA Build Provenance (Sigstore)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -178,3 +230,4 @@ jobs:
             artifacts/IndiServ_Analytica-Linux/IndiServ_Analytica-Linux
             artifacts/IndiServ_Analytica-macOS/IndiServ_Analytica-macOS.zip
             SHA256SUMS-Desktop.txt
+            release-manifest.json

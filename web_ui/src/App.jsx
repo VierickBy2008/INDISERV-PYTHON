@@ -29,6 +29,8 @@ import {
   Zap,
   Laptop,
   Terminal,
+  Download,
+  ShieldCheck,
 } from "lucide-react";
 import { callApi, subscribeEvent } from "./lib/bridge";
 import { onTitlebarDoubleClick, onTitlebarMouseDown, WindowResizeHandles } from "./lib/windowChrome";
@@ -71,7 +73,7 @@ const DIAG_NAV = [
   { id: "arbol", label: "Árbol de Diagnóstico", icon: GitBranch, tint: "var(--ok)" },
   { id: "multisintoma", label: "Multisíntoma", icon: ListChecks, tint: "var(--accent)" },
   { id: "buscador", label: "Buscador Asistido IA", icon: Search, tint: "#60a5fa" },
-  { id: "stress", label: "Micro-Stress CPU", icon: Activity, tint: "var(--violet)" },
+  { id: "stress", label: "Stress CPU / RAM / GPU", icon: Activity, tint: "var(--violet)" },
 ];
 
 const VIZ_NAV = [
@@ -121,6 +123,10 @@ export default function App() {
   }, [legalOpen, boot?.legal_text, legalFallback]);
 
   const [toasts, setToasts] = useState([]);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateProgress, setUpdateProgress] = useState(null);
+  const [updateError, setUpdateError] = useState("");
+  const [updateBusy, setUpdateBusy] = useState(false);
 
   const pushToast = useCallback((message, type = "info") => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -176,6 +182,114 @@ export default function App() {
       alive = false;
     };
   }, []);
+
+  // Verificación automática de nueva versión en GitHub Releases al ingresar (fail-open offline)
+  useEffect(() => {
+    let alive = true;
+    callApi("check_app_update").then((res) => {
+      if (!alive || !res) return;
+      if (res.ok && res.update_available && res.mandatory) {
+        setUpdateInfo(res);
+      }
+    }).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Progreso y resultado del auto-actualizador
+  useEffect(() => {
+    const uProg = subscribeEvent("update_progress", (p) => {
+      if (p) setUpdateProgress(p);
+    });
+    const uDone = subscribeEvent("update_done", (res) => {
+      setUpdateBusy(false);
+      if (res && !res.ok) {
+        setUpdateError(res.error || "No se pudo aplicar la actualización. Reintenta.");
+      }
+    });
+    return () => {
+      uProg();
+      uDone();
+    };
+  }, []);
+
+  async function handleStartMandatoryUpdate() {
+    setUpdateError("");
+    setUpdateBusy(true);
+    setUpdateProgress({ stage: "downloading", pct: 2, downloaded_mb: 0, total_mb: 0 });
+    const res = await callApi("start_app_update");
+    if (!res?.ok) {
+      setUpdateBusy(false);
+      setUpdateError(res?.error || "No se pudo iniciar la descarga.");
+    }
+  }
+
+  const mandatoryUpdateOverlay = updateInfo?.update_available && updateInfo?.mandatory ? (
+    <div className="fixed inset-0 z-[999] bg-black/80 backdrop-blur-md flex items-center justify-center p-5 select-none">
+      <div className="w-full max-w-[460px] rounded-2xl bg-[var(--surface)] border border-[var(--accent)]/45 shadow-2xl p-6 space-y-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/35 flex items-center justify-center shrink-0">
+            <Download className="w-5 h-5 text-[var(--accent)]" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-[16px] font-bold text-[var(--text)]">Actualización obligatoria disponible</h2>
+              <Badge tone="info">v{updateInfo.latest_version}</Badge>
+            </div>
+            <p className="text-[12px] text-[var(--text-dim)] mt-1">
+              Tu versión actual es <span className="font-mono-tabular text-[var(--text-sec)]">v{updateInfo.current_version}</span>. Para continuar usando IndiServ Analytica debes actualizar a la última versión oficial.
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-[12px] text-[var(--text-sec)] leading-relaxed space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ok)]">
+            <ShieldCheck className="w-3.5 h-3.5" /> Descarga directa desde GitHub · Verificada con SHA-256
+          </div>
+          <p>{updateInfo.notes || "Incluye mejoras de rendimiento, diagnóstico y parches de seguridad."}</p>
+        </div>
+
+        {updateProgress && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="text-[var(--text-sec)]">
+                {updateProgress.stage === "verifying"
+                  ? "Verificando firma criptográfica SHA-256…"
+                  : updateProgress.stage === "installing"
+                  ? "Aplicando actualización…"
+                  : updateProgress.stage === "restarting"
+                  ? "Reiniciando IndiServ Analytica…"
+                  : "Descargando paquete oficial…"}
+              </span>
+              <span className="font-mono-tabular font-bold text-[var(--accent)]">
+                {updateProgress.pct || 0}%
+                {updateProgress.total_mb > 0 ? ` (${updateProgress.downloaded_mb}/${updateProgress.total_mb} MB)` : ""}
+              </span>
+            </div>
+            <MeterBar value={updateProgress.pct || 0} tone="info" />
+          </div>
+        )}
+
+        {updateError && (
+          <div className="rounded-lg bg-[var(--err-soft)] border border-[var(--err)]/40 px-3 py-2 text-[12px] text-[#fca5a5]">
+            {updateError}
+          </div>
+        )}
+
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          disabled={updateBusy}
+          onClick={handleStartMandatoryUpdate}
+        >
+          <Download className="w-4 h-4" />
+          {updateBusy ? "Actualizando automáticamente…" : updateError ? "Reintentar actualización" : "Aceptar y actualizar ahora"}
+        </Button>
+      </div>
+    </div>
+  ) : null;
 
   // Suscripción a eventos Python (telemetría profunda lista + entitlements tienda)
   useEffect(() => {
@@ -356,6 +470,7 @@ export default function App() {
           </pre>
         </Modal>
         <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((x) => x.id !== id))} />
+        {mandatoryUpdateOverlay}
       </>
     );
   }
@@ -912,6 +1027,7 @@ export default function App() {
       </Modal>
 
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((x) => x.id !== id))} />
+      {mandatoryUpdateOverlay}
     </div>
   );
 }

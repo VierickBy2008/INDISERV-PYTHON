@@ -45,6 +45,7 @@ HIDDEN_IMPORTS = [
     "core.os_chrome",
     "core.ui_icons",
     "core.ui_theme",
+    "core.updater",
     "ui",
     "ui.app_core",
     "ui.workbench_shell",

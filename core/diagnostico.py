@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import difflib
 import math
+import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -970,12 +972,14 @@ class MicroStressTest:
         duty_cycle: float | None = None,
         max_workers: int | None = None,
         cpu_nombre: str | None = None,
+        tipo_carga: str = "cpu",
     ):
         """
         callback_progreso(mensaje) : línea de log legible.
         callback_resultado(dict)   : análisis final (o {'error': …}).
         callback_muestra(dict)     : muestra estructurada para gráficos en vivo.
         modo                       : 'auto' | 'procesos' | 'hilos'.
+        tipo_carga                 : 'cpu' | 'ram' | 'gpu' | 'combo'.
         """
         self._cb_prog = self._aislar(callback_progreso)
         self._cb_res = callback_resultado or (lambda r: None)
@@ -983,6 +987,8 @@ class MicroStressTest:
         self.duracion = max(1.0, min(float(duracion_seg or self.DURACION_SEG), self.DURACION_MAX_SEG))
         self.modo = modo
         self.duty = max(0.2, min(float(duty_cycle or self.DUTY_CYCLE), 0.96))
+        carga_norm = str(tipo_carga or "cpu").strip().lower()
+        self.tipo_carga = carga_norm if carga_norm in ("cpu", "ram", "gpu", "combo") else "cpu"
         self.n_logicos = psutil.cpu_count(logical=True) or 2
         self.n_fisicos = psutil.cpu_count(logical=False) or max(1, self.n_logicos // 2)
         if max_workers is not None:
@@ -996,6 +1002,13 @@ class MicroStressTest:
         self._procs: list[subprocess.Popen] = []
         self._hilos_carga: list[threading.Thread] = []
         self._ops: list[int] = []
+        self._ram_bytes_processed: int = 0
+        self._ram_errors: int = 0
+        self._ram_tested_mb: int = 0
+        self._nvidia_smi_path: str | None = self._resolver_nvidia_smi()
+        self._last_gpu_poll: float = 0.0
+        self._gpu_temp_c: float | None = None
+        self._gpu_load_pct: float | None = None
         self.modo_efectivo: str | None = None
         self.resultado: dict | None = None
 
@@ -1078,7 +1091,7 @@ class MicroStressTest:
         except Exception:
             pass
 
-    def _lanzar_hilos(self) -> None:
+    def _lanzar_hilos(self, count: int | None = None) -> None:
         """
         Kernel multihilo nativo en C (hashlib.pbkdf2_hmac SHA-256 + FPU float).
         pbkdf2_hmac libera el GIL de Python (Py_BEGIN_ALLOW_THREADS), por lo que
@@ -1088,6 +1101,7 @@ class MicroStressTest:
         """
         import hashlib
 
+        n_hilos = max(1, int(count if count is not None else self.n_workers))
         fin = time.perf_counter() + self.duracion + 0.5
         tramo = 0.040
         t_activo = tramo * self.duty
@@ -1106,11 +1120,130 @@ class MicroStressTest:
                 if self._stop.wait(t_pausa):
                     break
 
-        self._hilos_carga.clear()
-        for i in range(self.n_workers):
+        for i in range(n_hilos):
             h = threading.Thread(target=_carga, args=(i,), name=f"stress-{i}", daemon=True)
             self._hilos_carga.append(h)
             h.start()
+
+    def _lanzar_ram_worker(self, ops_idx: int = 0) -> None:
+        """
+        Prueba de ancho de banda e integridad de memoria RAM acotada y segura:
+        asigna hasta <=10% de RAM disponible (16 MB .. 192 MB en bloques de 4 MB),
+        escribe patrones deterministas y verifica integridad byte a byte.
+        """
+        try:
+            avail_mb = psutil.virtual_memory().available / (1024.0 * 1024.0)
+        except Exception:
+            avail_mb = 512.0
+        target_mb = max(16, min(192, int(avail_mb * 0.10)))
+        chunk_bytes = 4 * 1024 * 1024
+        n_chunks = max(2, target_mb // 4)
+        self._ram_tested_mb = n_chunks * 4
+        self._ram_bytes_processed = 0
+        self._ram_errors = 0
+        fin = time.perf_counter() + self.duracion + 0.4
+        patterns = (b"\xA5", b"\x5A", b"\x3C", b"\xC3")
+
+        def _ram_loop():
+            bloques: list[bytearray] = []
+            try:
+                for _ in range(n_chunks):
+                    if self._stop.is_set():
+                        return
+                    bloques.append(bytearray(chunk_bytes))
+                pass_idx = 0
+                while not self._stop.is_set() and time.perf_counter() < fin:
+                    pat_byte = patterns[pass_idx % len(patterns)]
+                    expected = pat_byte * chunk_bytes
+                    for b in bloques:
+                        if self._stop.is_set() or time.perf_counter() >= fin:
+                            break
+                        b[:] = expected
+                        if b != expected:
+                            self._ram_errors += 1
+                        self._ram_bytes_processed += chunk_bytes * 2
+                        if ops_idx < len(self._ops):
+                            self._ops[ops_idx] += chunk_bytes // 16
+                    pass_idx += 1
+                    self._stop.wait(0.005)
+            except MemoryError:
+                pass
+            finally:
+                bloques.clear()
+
+        h = threading.Thread(target=_ram_loop, name="stress-ram", daemon=True)
+        self._hilos_carga.append(h)
+        h.start()
+
+    def _lanzar_gpu_worker(self, ops_idx: int = 0) -> None:
+        """
+        Acompaña la carga WebGL Shader de la vista GPU manteniendo telemetría activa
+        y carga ligera de preparación de buffers de geometría/matriz en CPU.
+        """
+        fin = time.perf_counter() + self.duracion + 0.4
+
+        def _gpu_sync():
+            acc = 1.0
+            while not self._stop.is_set() and time.perf_counter() < fin:
+                for _ in range(4000):
+                    acc = (acc * 1.000123 + 0.777) % 10000.0
+                if ops_idx < len(self._ops):
+                    self._ops[ops_idx] += 4000
+                if self._stop.wait(0.02):
+                    break
+
+        h = threading.Thread(target=_gpu_sync, name="stress-gpu-sync", daemon=True)
+        self._hilos_carga.append(h)
+        h.start()
+
+    @staticmethod
+    def _resolver_nvidia_smi() -> str | None:
+        if sys.platform == "win32":
+            sys_root = os.environ.get("SystemRoot") or r"C:\Windows"
+            prog_files = os.environ.get("ProgramFiles") or r"C:\Program Files"
+            candidatos = (
+                os.path.join(sys_root, "System32", "nvidia-smi.exe"),
+                os.path.join(prog_files, "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"),
+            )
+            for cand in candidatos:
+                if os.path.isfile(cand):
+                    return cand
+            return None
+        return shutil.which("nvidia-smi")
+
+    def _leer_gpu_metricas(self) -> tuple[float | None, float | None]:
+        ahora = time.perf_counter()
+        if not self._nvidia_smi_path or (ahora - self._last_gpu_poll) < 0.9:
+            return self._gpu_temp_c, self._gpu_load_pct
+        self._last_gpu_poll = ahora
+        try:
+            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            out = subprocess.check_output(
+                [
+                    self._nvidia_smi_path,
+                    "--query-gpu=temperature.gpu,utilization.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=1.0,
+                creationflags=flags,
+            ).strip()
+            if out:
+                first_line = out.splitlines()[0]
+                partes = [p.strip() for p in first_line.split(",")]
+                if len(partes) >= 2:
+                    self._gpu_temp_c = float(partes[0])
+                    self._gpu_load_pct = float(partes[1])
+        except Exception:
+            pass
+        return self._gpu_temp_c, self._gpu_load_pct
+
+    def _leer_sensores_termicos(self) -> tuple[float | None, float | None, float | None]:
+        cpu_temp = self._leer_temperatura()
+        gpu_temp, gpu_load = self._leer_gpu_metricas()
+        temp_principal = cpu_temp if cpu_temp is not None else gpu_temp
+        return temp_principal, gpu_temp, gpu_load
 
     def _detener_workers(self) -> None:
         for p in list(self._procs):
@@ -1149,27 +1282,59 @@ class MicroStressTest:
         muestras_freq: list[float] = []
         muestras_uso: list[float] = []
         muestras_ops: list[float] = []
+        muestras_temp: list[float] = []
+        muestras_gpu_temp: list[float] = []
+        muestras_gpu_load: list[float] = []
         motivo: str | None = None
         try:
-            self._ops = [0] * self.n_workers
-            if self.modo == "procesos" and not getattr(sys, "frozen", False):
-                try:
-                    self._lanzar_procesos()
-                    self.modo_efectivo = "procesos"
-                except Exception:
-                    self._detener_workers()
+            self._hilos_carga.clear()
+            self._ops = [0] * max(1, self.n_workers)
+            self._ram_bytes_processed = 0
+            self._ram_errors = 0
+            self._ram_tested_mb = 0
+
+            if self.tipo_carga == "ram":
+                self._lanzar_ram_worker(ops_idx=0)
+                self.modo_efectivo = "ram-integridad"
+                self._cb_prog(
+                    f"[RAM] Integridad y ancho de banda · Bloque seguro {self._ram_tested_mb} MB (patrones XOR) · {self.duracion:.0f} s\n"
+                    + "─" * 64 + "\n"
+                )
+            elif self.tipo_carga == "gpu":
+                self._lanzar_gpu_worker(ops_idx=0)
+                self.modo_efectivo = "gpu-webgl-telemetria"
+                self._cb_prog(
+                    f"[GPU] Carga gráfica WebGL + sensores térmicos · {self.duracion:.0f} s\n"
+                    + "─" * 64 + "\n"
+                )
+            elif self.tipo_carga == "combo":
+                cpu_workers = max(1, self.n_workers - 1)
+                self._lanzar_hilos(count=cpu_workers)
+                self._lanzar_ram_worker(ops_idx=min(cpu_workers, len(self._ops) - 1))
+                self.modo_efectivo = "combinado-cpu-ram-gpu"
+                self._cb_prog(
+                    f"[COMBINADO] {self.cpu_nombre} ({cpu_workers} hilos CPU + {self._ram_tested_mb} MB RAM + GPU WebGL) · {self.duracion:.0f} s\n"
+                    + "─" * 64 + "\n"
+                )
+            else:
+                if self.modo == "procesos" and not getattr(sys, "frozen", False):
+                    try:
+                        self._lanzar_procesos()
+                        self.modo_efectivo = "procesos"
+                    except Exception:
+                        self._detener_workers()
+                        self._lanzar_hilos()
+                        self.modo_efectivo = "nativo-multihilo"
+                else:
                     self._lanzar_hilos()
                     self.modo_efectivo = "nativo-multihilo"
-            else:
-                self._lanzar_hilos()
-                self.modo_efectivo = "nativo-multihilo"
 
-            self._cb_prog(
-                f"[CPU] {self.cpu_nombre} ({self.n_fisicos}C/{self.n_logicos}T)\n"
-                f"[INICIO] {self.n_workers} hilos activos (kernel C SHA256+FPU sin GIL, "
-                f"objetivo ~{self.duty * 100:.0f}% carga) · {self.duracion:.0f} s\n"
-                + "─" * 64 + "\n"
-            )
+                self._cb_prog(
+                    f"[CPU] {self.cpu_nombre} ({self.n_fisicos}C/{self.n_logicos}T)\n"
+                    f"[INICIO] {self.n_workers} hilos activos (kernel C SHA256+FPU sin GIL, "
+                    f"objetivo ~{self.duty * 100:.0f}% carga) · {self.duracion:.0f} s\n"
+                    + "─" * 64 + "\n"
+                )
 
             psutil.cpu_percent(interval=None)
             self._stop.wait(0.12)
@@ -1177,6 +1342,7 @@ class MicroStressTest:
 
             t0 = time.perf_counter()
             t_prev, ops_prev = t0, sum(self._ops)
+            ram_bytes_prev = self._ram_bytes_processed
             criticas_consecutivas = 0
             variacion_consecutiva = 0
             base_samples: list[float] = []
@@ -1191,7 +1357,9 @@ class MicroStressTest:
                 ops_tot = sum(self._ops)
                 dt = max(ahora - t_prev, 1e-6)
                 thr_raw = max(0.0, (ops_tot - ops_prev) / dt / 1e6)
-                t_prev, ops_prev = ahora, ops_tot
+                ram_now = self._ram_bytes_processed
+                ram_mb_s = max(0.0, (ram_now - ram_bytes_prev) / dt / (1024.0 * 1024.0))
+                t_prev, ops_prev, ram_bytes_prev = ahora, ops_tot, ram_now
 
                 thr_suavizado = thr_raw if thr_suavizado <= 0.0 else (0.65 * thr_raw + 0.35 * thr_suavizado)
 
@@ -1204,11 +1372,17 @@ class MicroStressTest:
                     f_mhz = float(freq.max)
                 uso = float(psutil.cpu_percent(interval=None))
                 ram_libre = 100.0 - float(psutil.virtual_memory().percent)
-                temp = self._leer_temperatura()
+                temp, gpu_temp, gpu_load = self._leer_sensores_termicos()
 
                 muestras_freq.append(f_mhz)
                 muestras_uso.append(uso)
                 muestras_ops.append(round(thr_suavizado, 3))
+                if temp is not None:
+                    muestras_temp.append(temp)
+                if gpu_temp is not None:
+                    muestras_gpu_temp.append(gpu_temp)
+                if gpu_load is not None:
+                    muestras_gpu_load.append(gpu_load)
 
                 n_m = len(muestras_ops)
                 if 2 <= n_m <= 4 and thr_suavizado > 0:
@@ -1223,8 +1397,15 @@ class MicroStressTest:
 
                 if n_m == 1:
                     estado = "CARGANDO"
+                elif self.tipo_carga == "ram":
+                    estado = "ERROR RAM" if self._ram_errors > 0 else "ÍNTEGRA 0 ERR"
+                elif self.tipo_carga == "gpu":
+                    if gpu_temp is not None and gpu_temp >= 88.0:
+                        estado = "THROTTLING GPU"
+                    else:
+                        estado = "CARGA GPU"
                 else:
-                    if caida >= self.THROTTLE_UMBRAL_PCT:
+                    if caida >= self.THROTTLE_UMBRAL_PCT or (temp is not None and temp >= 90.0):
                         variacion_consecutiva += 1
                     else:
                         variacion_consecutiva = 0
@@ -1253,19 +1434,38 @@ class MicroStressTest:
                 self._cb_muestra({
                     "t": round(elapsed, 2),
                     "progreso": progreso,
+                    "tipo_carga": self.tipo_carga,
                     "freq_mhz": f_mhz,
                     "uso_pct": uso,
                     "mops": round(thr_suavizado, 2),
                     "ram_libre_pct": round(ram_libre, 1),
-                    "temp_c": temp,
+                    "ram_mb_s": round(ram_mb_s, 1),
+                    "ram_errors": int(self._ram_errors),
+                    "ram_tested_mb": int(self._ram_tested_mb),
+                    "temp_c": round(temp, 1) if temp is not None else None,
+                    "gpu_temp_c": round(gpu_temp, 1) if gpu_temp is not None else None,
+                    "gpu_load_pct": round(gpu_load, 1) if gpu_load is not None else None,
                     "estado": estado,
                     "caida_pct": round(caida, 1),
                     "workers": self.workers_vivos(),
                 })
-                self._cb_prog(
-                    f"  {elapsed:4.1f}s │ {f_mhz / 1000:4.2f} GHz │ CPU {uso:5.1f}% │ "
-                    f"{thr_suavizado:6.2f} Mops/s │ RAM libre {ram_libre:4.1f}% │ {estado}\n"
-                )
+                temp_str = f" │ {temp:4.1f}°C" if temp is not None else ""
+                if self.tipo_carga == "ram":
+                    self._cb_prog(
+                        f"  {elapsed:4.1f}s │ RAM {ram_mb_s:6.1f} MB/s │ Err: {self._ram_errors} │ "
+                        f"Libre {ram_libre:4.1f}%{temp_str} │ {estado}\n"
+                    )
+                elif self.tipo_carga == "gpu":
+                    g_str = f"GPU {gpu_load:4.0f}%" if gpu_load is not None else "GPU WebGL activa"
+                    self._cb_prog(
+                        f"  {elapsed:4.1f}s │ {g_str} │ CPU {uso:5.1f}% │ "
+                        f"{f_mhz / 1000:4.2f} GHz{temp_str} │ {estado}\n"
+                    )
+                else:
+                    self._cb_prog(
+                        f"  {elapsed:4.1f}s │ {f_mhz / 1000:4.2f} GHz │ CPU {uso:5.1f}% │ "
+                        f"{thr_suavizado:6.2f} Mops/s │ RAM libre {ram_libre:4.1f}%{temp_str} │ {estado}\n"
+                    )
 
                 if motivo:
                     self._cb_prog(f"\n[GUARDIA DE SEGURIDAD] Prueba detenida: {motivo}.\n")
@@ -1278,20 +1478,69 @@ class MicroStressTest:
             self._detener_workers()
             for h in list(self._hilos_carga):
                 try:
-                    h.join(timeout=0.4)
+                    h.join(timeout=0.5)
                 except Exception:
                     pass
             self._hilos_carga.clear()
 
+            dur_real = max(0.1, time.perf_counter() - t0)
+            ram_avg_mb_s = round((self._ram_bytes_processed / dur_real) / (1024.0 * 1024.0), 1)
+            temp_max = round(max(muestras_temp), 1) if muestras_temp else None
+            temp_avg = round(sum(muestras_temp) / len(muestras_temp), 1) if muestras_temp else None
+            gpu_temp_max = round(max(muestras_gpu_temp), 1) if muestras_gpu_temp else None
+            gpu_load_max = round(max(muestras_gpu_load), 1) if muestras_gpu_load else None
+
             resultado = self._analizar(muestras_freq, muestras_uso, muestras_ops)
+            throttling_termico = bool(
+                resultado.get("throttling")
+                or (temp_max is not None and temp_max >= 90.0)
+                or (gpu_temp_max is not None and gpu_temp_max >= 88.0)
+            )
+            if self.tipo_carga == "ram":
+                resultado["throttling"] = self._ram_errors > 0
+                resultado["nivel"] = "err" if self._ram_errors > 0 else "ok"
+                if self._ram_errors > 0:
+                    resultado["diagnostico"] = (
+                        f"⚠  ERRORES DE INTEGRIDAD DE RAM DETECTADOS ({self._ram_errors})\n"
+                        f"   Bloque evaluado: {self._ram_tested_mb} MB · Ancho de banda: {ram_avg_mb_s} MB/s.\n"
+                        "   ACCIONES: Limpie contactos DIMM, pruebe módulos individualmente o ejecute MemTest86."
+                    )
+                else:
+                    resultado["diagnostico"] = (
+                        f"✅  MEMORIA RAM ÍNTEGRA — 0 errores en {self._ram_tested_mb} MB verificados\n"
+                        f"   Ancho de banda sostenido (escritura+lectura): {ram_avg_mb_s} MB/s.\n"
+                        "   No se detectaron corrupciones de bits bajo estrés controlado."
+                    )
+            elif self.tipo_carga == "gpu":
+                resultado["throttling"] = bool(gpu_temp_max is not None and gpu_temp_max >= 88.0)
+                resultado["nivel"] = "warn" if resultado["throttling"] else "ok"
+                g_det = (
+                    f"Temp. máx GPU: {gpu_temp_max}°C · Carga máx: {gpu_load_max}%"
+                    if gpu_temp_max is not None
+                    else "Shader WebGL ejecutado sin caídas de controlador"
+                )
+                resultado["diagnostico"] = (
+                    f"{'⚠  GPU CON TEMPERATURA ELEVADA' if resultado['throttling'] else '✅  PRUEBA DE ESTRÉS GPU COMPLETADA'}\n"
+                    f"   {g_det} · CPU soporte promedio: {resultado.get('uso_avg_pct', 0)}%."
+                )
+
             resultado.update({
                 "cancelado": cancelado,
                 "detenido_por_seguridad": motivo is not None,
                 "motivo_parada": motivo,
                 "modo": self.modo_efectivo,
+                "tipo_carga": self.tipo_carga,
                 "workers": self.n_workers,
                 "cpu_nombre": self.cpu_nombre,
                 "duracion_objetivo_s": self.duracion,
+                "temp_max_c": temp_max,
+                "temp_avg_c": temp_avg,
+                "gpu_temp_max_c": gpu_temp_max,
+                "gpu_load_max_pct": gpu_load_max,
+                "ram_mb_s": ram_avg_mb_s,
+                "ram_errors": int(self._ram_errors),
+                "ram_tested_mb": int(self._ram_tested_mb),
+                "throttling_termico": throttling_termico,
             })
             if cancelado:
                 resultado["diagnostico"] = "⏹  TEST CANCELADO POR EL OPERADOR\n" + resultado.get("diagnostico", "")
