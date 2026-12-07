@@ -563,9 +563,10 @@ class EvaluadorTelemetria:
                 "texto": f"Windows registró {n_dio} error(es) de lectura/escritura en disco o NTFS (últimos 14 días).",
             })
 
-        # C. Batería (Laptops) y Plan de Energía
+        # C. Batería (solo Laptops verificadas) y Plan de Energía
+        es_laptop = str(hw.get("tipo_equipo") or "").strip().lower() == "laptop"
         bat = hw.get("bateria_energia") if isinstance(hw.get("bateria_energia"), dict) else {}
-        if bat.get("bateria_degradada") and bat.get("salud_bateria_pct") is not None:
+        if es_laptop and bat.get("bateria_degradada") and bat.get("salud_bateria_pct") is not None:
             cyc_txt = f" ({bat['ciclos']} ciclos)" if bat.get("ciclos") else ""
             ev.append({
                 "codigos": [105],
@@ -1757,8 +1758,9 @@ def generar_recomendaciones_upgrade(hw: dict | None) -> list[dict]:
             "detalle": "Desactivar programas innecesarios desde 'Inicio & Respaldo' acelera el encendido y libera RAM al instante.",
         })
 
+    es_laptop = str(hw.get("tipo_equipo") or "").strip().lower() == "laptop"
     bat = hw.get("bateria_energia") if isinstance(hw.get("bateria_energia"), dict) else {}
-    if bat.get("bateria_degradada") and bat.get("salud_bateria_pct") is not None:
+    if es_laptop and bat.get("bateria_degradada") and bat.get("salud_bateria_pct") is not None:
         recs.append({
             "prioridad": "media",
             "componente": "Batería Laptop",

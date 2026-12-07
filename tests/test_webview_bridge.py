@@ -636,6 +636,19 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
                 finally:
                     b._live_stop.set()
 
+        # Verificar que alertas/penalizaciones de batería solo aplican en laptops verificadas
+        from core.diagnostico import EvaluadorTelemetria, generar_recomendaciones_upgrade
+        from core.hardware import calcular_health_score
+
+        base_bat = {"tiene_bateria": True, "bateria_degradada": True, "salud_bateria_pct": 45.0, "ciclos": 620}
+        hw_desk = {"tipo_equipo": "desktop", "bateria_energia": base_bat}
+        hw_lap = {"tipo_equipo": "laptop", "bateria_energia": base_bat}
+        self.assertFalse(any("Batería degradada" in e.get("texto", "") for e in EvaluadorTelemetria.evaluar(hw_desk)))
+        self.assertTrue(any("Batería degradada" in e.get("texto", "") for e in EvaluadorTelemetria.evaluar(hw_lap)))
+        self.assertFalse(any("Batería" in r.get("componente", "") for r in generar_recomendaciones_upgrade(hw_desk)))
+        self.assertTrue(any("Batería" in r.get("componente", "") for r in generar_recomendaciones_upgrade(hw_lap)))
+        self.assertGreater(calcular_health_score(hw_desk), calcular_health_score(hw_lap))
+
 
 if __name__ == "__main__":
     unittest.main()

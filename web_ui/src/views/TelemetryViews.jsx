@@ -92,8 +92,9 @@ export function GeneralView({
   const batD = hw.bateria_energia && typeof hw.bateria_energia === "object" ? hw.bateria_energia : {};
   const rstD = hw.puntos_restauracion && typeof hw.puntos_restauracion === "object" ? hw.puntos_restauracion : {};
   const lbD = hw.linea_base_diff && typeof hw.linea_base_diff === "object" ? hw.linea_base_diff : {};
+  const mostrarBateria = Boolean(deepReady && esLaptop && batD.tiene_bateria);
   const batTxt =
-    batD.salud_bateria_pct != null
+    mostrarBateria && batD.salud_bateria_pct != null
       ? `${batD.salud_bateria_pct}% vida`
       : String(batD.plan_energia || "N/D").slice(0, 22);
   const rstOk = Boolean(rstD.ok) && !rstD.alerta_sin_reciente;
@@ -323,7 +324,7 @@ export function GeneralView({
                 • S.M.A.R.T.: {hw.smart_estado || "OK"} · Eventos 14d: {hw.eventos_criticos?.total_criticos ?? 0}
               </div>
               <div>
-                • Energía/Bat.: {batTxt} · Drivers PnP err: {hw.pnp_reinicio?.errores_criticos ?? 0}
+                • {mostrarBateria ? "Batería/Energía" : "Plan de energía"}: {batTxt} · Drivers PnP err: {hw.pnp_reinicio?.errores_criticos ?? 0}
               </div>
               <div>
                 • Arranque: {hw.arranque_resumen?.habilitadas ?? 0} activas ({hw.arranque_resumen?.sospechosas ?? 0} sospech.) · Respaldo:{" "}
@@ -344,9 +345,9 @@ export function GeneralView({
         </div>
       </div>
 
-      {/* Ficha de Batería (laptops) + Comparador Antes vs Después del Servicio */}
-      <div className={`grid gap-4 ${batD.tiene_bateria ? "grid-cols-12" : "grid-cols-1"}`}>
-        {batD.tiene_bateria && (
+      {/* Ficha de Batería (solo laptops verificadas) + Comparador Antes vs Después del Servicio */}
+      <div className={`grid gap-4 ${mostrarBateria ? "grid-cols-12" : "grid-cols-1"}`}>
+        {mostrarBateria && (
           <Card className="col-span-5">
             <SectionHeading
               title="Desgaste Real de Batería"
@@ -393,7 +394,7 @@ export function GeneralView({
           </Card>
         )}
 
-        <Card className={batD.tiene_bateria ? "col-span-7" : ""}>
+        <Card className={mostrarBateria ? "col-span-7" : ""}>
           <SectionHeading
             title="Comparador Antes vs Después del Servicio"
             subtitle={

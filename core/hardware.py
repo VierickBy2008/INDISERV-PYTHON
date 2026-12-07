@@ -1776,8 +1776,9 @@ def calcular_health_score(hw: dict[str, Any]) -> int:
     if int(arr.get("sospechosas") or 0) > 0:
         score -= 8
 
+    es_laptop = str(hw.get("tipo_equipo") or "").strip().lower() == "laptop"
     bat = hw.get("bateria_energia") if isinstance(hw.get("bateria_energia"), dict) else {}
-    if bat.get("bateria_degradada"):
+    if es_laptop and bat.get("bateria_degradada"):
         score -= 5
 
     return max(0, min(100, score))
