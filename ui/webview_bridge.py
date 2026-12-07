@@ -1357,14 +1357,20 @@ class IndiServBridge:
         url = f"{private_url}#st={quote(st)}" if st else private_url
         qr_svg = ""
         qr_data_uri = ""
+        qr_png_data_uri = ""
         try:
             import segno  # type: ignore
-            qr_svg = segno.make(url).svg_inline(scale=4, border=2, dark="#0f172a", light="#ffffff")
+            qr_obj = segno.make(url)
+            qr_svg = qr_obj.svg_inline(scale=4, border=2, dark="#0f172a", light="#ffffff")
+            if qr_svg and "xmlns=" not in qr_svg:
+                qr_svg = qr_svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
             if qr_svg:
                 qr_data_uri = "data:image/svg+xml;base64," + base64.b64encode(qr_svg.encode("utf-8")).decode("ascii")
+            qr_png_data_uri = qr_obj.png_data_uri(scale=6, border=2, dark="#0f172a", light="#ffffff")
         except Exception:
             qr_svg = ""
             qr_data_uri = ""
+            qr_png_data_uri = ""
         return {
             "ok": True,
             "uploaded": uploaded,
@@ -1376,6 +1382,7 @@ class IndiServBridge:
             "modelo_comercial": hw.get("equipo_modelo_comercial") or f"{hw.get('mb_fabricante', '')} {hw.get('mb_modelo', '')}".strip(),
             "qr_svg": qr_svg,
             "qr_data_uri": qr_data_uri,
+            "qr_png_data_uri": qr_png_data_uri,
         }
 
     @staticmethod

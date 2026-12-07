@@ -481,6 +481,8 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
                         self.assertIn(str(Path(tmp_home) / "Reportes_IndiServ"), fp)
                     twin = b.get_twin_3d_url("TEST-QR-001")
                     self.assertTrue(twin.get("qr_data_uri", "").startswith("data:image/svg+xml;base64,"))
+                    self.assertIn('xmlns="http://www.w3.org/2000/svg"', twin.get("qr_svg", ""))
+                    self.assertTrue(twin.get("qr_png_data_uri", "").startswith("data:image/png;base64,"))
             finally:
                 b._live_stop.set()
 
