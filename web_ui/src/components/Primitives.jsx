@@ -1,6 +1,7 @@
 import React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { X, CheckCircle2, AlertTriangle, Info, XCircle } from "lucide-react";
+import { useI18n } from "../i18n/context";
 
 const BADGE_TONES = {
   ok: "bg-[var(--ok-soft)] text-[var(--ok)] border-[var(--ok)]/30",
@@ -200,6 +201,7 @@ export function SkeletonPanel({ rows = 4 }) {
 }
 
 export function LiveOscilloscope({ cpuSeries = [], ramSeries = [], cpuNow = 0, ramNow = 0 }) {
+  const { t } = useI18n();
   const W = 540;
   const H = 122;
   const maxPts = 48;
@@ -231,7 +233,7 @@ export function LiveOscilloscope({ cpuSeries = [], ramSeries = [], cpuNow = 0, r
     <Card padded={false} className="p-3.5">
       <div className="flex items-center justify-between mb-2">
         <span className="text-[11.5px] font-semibold text-[var(--accent)] tracking-wide">
-          Osciloscopio en vivo · Carga CPU y Memoria
+          {t("win.oscTitle")}
         </span>
         <div className="flex items-center gap-4 font-mono-tabular text-[12px] font-bold">
           <span className="flex items-center gap-1.5 text-[var(--accent)]">
@@ -322,7 +324,9 @@ function mbpsToFrac(mbps) {
   return 1;
 }
 
-export function OoklaGauge({ mbps = 0, phase = "idle", subtext = "PULSA GO PARA MEDIR" }) {
+export function OoklaGauge({ mbps = 0, phase = "idle", subtext }) {
+  const { t } = useI18n();
+  const resolvedSubtext = subtext || t("win.pressGo");
   const cx = 155;
   const cy = 128;
   const r = 90;
@@ -408,7 +412,7 @@ export function OoklaGauge({ mbps = 0, phase = "idle", subtext = "PULSA GO PARA 
         fontSize="9.5"
         fontWeight="700"
       >
-        {subtext}
+        {resolvedSubtext}
       </text>
       <text
         x={cx}

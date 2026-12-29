@@ -188,9 +188,9 @@ export function GeneralView({
           sub={
             alerts.length > 0
               ? tips.length
-                ? `+ ${tips.length} sugerencia(s)`
-                : "Revisa las acciones abajo"
-              : "Telemetría en rango nominal"
+                ? `+ ${tips.length} ${t("common.tip")}`
+                : t("tel.reviewSub")
+              : t("tel.nominalSub")
           }
           toneColor={
             alerts.some((a) => a.nivel === "err")
@@ -235,7 +235,7 @@ export function GeneralView({
               <DataRow
                 label={t("telemetry.moboModel")}
                 value={hw.mb_modelo || "N/D"}
-                badge={<Badge tone="info">{esLaptop ? "PCB PORTÁTIL" : "PCB ATX"}</Badge>}
+                badge={<Badge tone="info">{esLaptop ? t("tel.pcbLap") : t("tel.pcbDesk")}</Badge>}
               />
               <DataRow label={t("telemetry.biosVendor")} value={hw.bios_fabricante || hw.mb_fabricante || "N/D"} />
               <DataRow label={t("telemetry.biosFirmware")} value={`v${hw.bios_version || "N/D"} [${hw.bios_fecha || "N/D"}]`} />
@@ -249,7 +249,7 @@ export function GeneralView({
               {licInfo.mostrar && (
                 <div className="py-1.5">
                   <DataRow
-                    label="Licencia Windows"
+                    label={t("telemetry.winLicense")}
                     value={licInfo.valor}
                     badge={<Badge tone={licInfo.tone}>{licInfo.badge}</Badge>}
                   />
@@ -291,7 +291,7 @@ export function GeneralView({
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <Badge tone={tone}>
-                            {ev.nivel === "err" ? "CRÍTICO" : ev.nivel === "warn" ? "AVISO" : "TIP"}
+                            {ev.nivel === "err" ? t("common.critical") : ev.nivel === "warn" ? t("common.warning") : t("common.tip")}
                           </Badge>
                           <span className="text-[12px] text-[var(--text)] leading-snug" title={ev.texto}>
                             {ev.texto}
@@ -303,7 +303,7 @@ export function GeneralView({
                             variant={ev.nivel === "err" ? "warn" : "surface"}
                             onClick={() => (onOpenVerdict ? onOpenVerdict(cod0) : onStartTreeBranch(0))}
                           >
-                            Diagnosticar
+                            {t("telemetry.diagnoseBtn")}
                           </Button>
                         ) : ev.rama !== undefined && ev.rama !== null ? (
                           <Button
@@ -311,7 +311,7 @@ export function GeneralView({
                             variant={ev.nivel === "err" ? "warn" : "surface"}
                             onClick={() => onStartTreeBranch(ev.rama)}
                           >
-                            Diagnosticar
+                            {t("telemetry.diagnoseBtn")}
                           </Button>
                         ) : null}
                       </div>
@@ -321,18 +321,18 @@ export function GeneralView({
             </div>
 
             <div className="mt-4 p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11.5px] font-mono-tabular text-[var(--text-sec)] space-y-1">
-              <div className="text-[10.5px] font-semibold text-[var(--accent)]">SENSORES EXPERTOS ACTIVOS</div>
+              <div className="text-[10.5px] font-semibold text-[var(--accent)]">{t("telemetry.activeSensors")}</div>
               <div>
-                • S.M.A.R.T.: {hw.smart_estado || "OK"} · Eventos 14d: {hw.eventos_criticos?.total_criticos ?? 0}
+                • S.M.A.R.T.: {hw.smart_estado || "OK"} · {t("tel.events14d")}: {hw.eventos_criticos?.total_criticos ?? 0}
               </div>
               <div>
-                • {mostrarBateria ? "Batería/Energía" : "Plan de energía"}: {batTxt} · Drivers PnP err: {hw.pnp_reinicio?.errores_criticos ?? 0}
+                • {mostrarBateria ? t("tel.batEnergy") : t("tel.pwrPlan")}: {batTxt} · {t("tel.pnpErr")}: {hw.pnp_reinicio?.errores_criticos ?? 0}
               </div>
               <div>
-                • Arranque: {hw.arranque_resumen?.habilitadas ?? 0} activas ({hw.arranque_resumen?.sospechosas ?? 0} sospech.) · Respaldo:{" "}
-                <strong className={rstOk ? "text-[var(--ok)]" : "text-[var(--warn)]"}>{rstOk ? "OK" : "Revisar"}</strong>
+                • {t("tel.stActiveN", { n: hw.arranque_resumen?.habilitadas ?? 0, s: hw.arranque_resumen?.sospechosas ?? 0 })} · {t("tel.backup")}:{" "}
+                <strong className={rstOk ? "text-[var(--ok)]" : "text-[var(--warn)]"}>{rstOk ? "OK" : t("common.review")}</strong>
               </div>
-              {lbD.resumen && <div className="text-[var(--accent)] pt-0.5">• Línea base: {lbD.resumen}</div>}
+              {lbD.resumen && <div className="text-[var(--accent)] pt-0.5">• {t("tel.baseline")}: {lbD.resumen}</div>}
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2">
@@ -479,6 +479,7 @@ export function GeneralView({
 }
 
 export function CpuRamView({ hwState, live }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const cores = live.cores?.length ? live.cores : hw.uso_por_nucleo || [];
   const modulos = hw.ram_modulos || [];
@@ -488,8 +489,8 @@ export function CpuRamView({ hwState, live }) {
     <div className="grid grid-cols-2 gap-4">
       <Card>
         <SectionHeading
-          title="Unidad central de procesamiento (CPU)"
-          subtitle={hw.nombre_cpu || "Procesador"}
+          title={t("tel.cpuCard")}
+          subtitle={hw.nombre_cpu || "CPU"}
           badge={<Badge tone="info">{hw.nucleos_fisicos || "?"}C / {hw.nucleos || "?"}T</Badge>}
         />
         <div className="grid grid-cols-3 gap-2 mb-3">
@@ -498,7 +499,7 @@ export function CpuRamView({ hwState, live }) {
             ["Socket", hw.cpu_socket || "N/D", "text-[var(--text)]"],
             ["Tech · TDP", `${hw.cpu_tecnologia_nm || "?"} · ${hw.cpu_tdp_max_w || "?"}`, "text-[var(--ok)]"],
             [
-              "Reloj actual",
+              t("tel.clockNow"),
               hw.frecuencia_actual_mhz > 0
                 ? `${Math.round(hw.frecuencia_actual_mhz)} MHz`
                 : `${live.freq_ghz || hw.frecuencia_actual_ghz || "?"} GHz`,
@@ -507,7 +508,7 @@ export function CpuRamView({ hwState, live }) {
             ["Multiplicador", hw.cpu_multiplicador || "N/D", "text-[var(--text)]"],
             ["Bus · VCore", `${Number(hw.cpu_bus_mhz || 100).toFixed(1)} MHz · ${hw.cpu_voltaje_v || "N/D"}`, "text-[var(--warn)]"],
             ["Fam / Mod / Step", `${hw.cpu_family || "?"} / ${hw.cpu_model || "?"} / ${hw.cpu_stepping || "?"}`, "text-[var(--text-sec)]"],
-            ["Cachés L1/L2/L3", `${hw.cpu_l1_cache || "?"} / ${hw.cpu_l2_cache || "?"} / ${hw.cpu_l3_cache || "?"}`, "text-[var(--text)]"],
+            [t("tel.caches"), `${hw.cpu_l1_cache || "?"} / ${hw.cpu_l2_cache || "?"} / ${hw.cpu_l3_cache || "?"}`, "text-[var(--text)]"],
             [
               "VT-x / AMD-V",
               hw.cpu_virtualizacion === true ? "✔ Activa" : hw.cpu_virtualizacion === false ? "✖ Inactiva" : "N/D",
@@ -538,7 +539,7 @@ export function CpuRamView({ hwState, live }) {
 
         <div className="mt-4">
           <div className="text-[11px] font-semibold text-[var(--accent)] mb-2">
-            Distribución viva por hilo lógico ({cores.length} hilos)
+            {t("tel.coresLive", { n: cores.length })}
           </div>
           <div className="grid grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1">
             {cores.map((pct, i) => (
@@ -552,12 +553,12 @@ export function CpuRamView({ hwState, live }) {
 
       <Card>
         <SectionHeading
-          title="Subsistema de memoria principal (RAM)"
+          title={t("tel.ramCard")}
           badge={<Badge tone="ok">{hw.ram_tipo || "DDR"} @ {hw.ram_velocidad_mhz || hw.ram_velocidad || "?"}</Badge>}
         />
         <div className="grid grid-cols-3 gap-2 mb-4">
           <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-            <div className="text-[10.5px] text-[var(--text-dim)]">Total</div>
+            <div className="text-[10.5px] text-[var(--text-dim)]">{t("tel.ramTotal")}</div>
             <div className="font-mono-tabular text-[13px] font-bold">{hw.ram_total_mb || "?"}</div>
           </div>
           <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
@@ -573,7 +574,7 @@ export function CpuRamView({ hwState, live }) {
         </div>
 
         <MeterBar
-          label="Uso de memoria física"
+          label={t("tel.ramUse")}
           pct={live.ram ?? hw.ram_uso_pct ?? 0}
           rightText={`${Number(live.ram ?? hw.ram_uso_pct ?? 0).toFixed(1)}%`}
           warn={75}
@@ -582,12 +583,12 @@ export function CpuRamView({ hwState, live }) {
 
         <div className="mt-4">
           <div className="text-[11px] font-semibold text-[var(--ok)] mb-2">
-            Módulos físicos detectados (SMBIOS)
+            {t("tel.ramMods")}
           </div>
           <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
             {modulos.length === 0 ? (
               <div className="p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[12px] text-[var(--text-dim)]">
-                Sin detalle individual de slots vía WMI/SMBIOS todavía.
+                {t("tel.ramNoDet")}
               </div>
             ) : (
               modulos.map((m, idx) => (
@@ -620,12 +621,13 @@ export function CpuRamView({ hwState, live }) {
 }
 
 export function GpuView({ hwState }) {
+  const { t } = useI18n();
   const gpus = hwState?.hw?.gpus || [];
   return (
     <div className="space-y-4">
       {gpus.length === 0 ? (
         <Card>
-          <Badge tone="warn">Detectando adaptadores gráficos o sin GPU reportada vía WMI</Badge>
+          <Badge tone="warn">{t("tel.gpuDet")}</Badge>
         </Card>
       ) : (
         gpus.map((g, idx) => {
@@ -633,20 +635,20 @@ export function GpuView({ hwState }) {
           return (
             <Card key={idx}>
               <SectionHeading
-                title={g.nombre || `Adaptador Gráfico #${idx + 1}`}
-                subtitle={`Adaptador #${idx + 1} · Procesador ${g.procesador || "N/A"}`}
+                title={g.nombre || `GPU #${idx + 1}`}
+                subtitle={`#${idx + 1} · ${g.procesador || "N/A"}`}
                 badge={<Badge tone={vram >= 2048 ? "ok" : "info"}>VRAM {vram || "?"} MB</Badge>}
               />
               <div className="grid grid-cols-3 gap-3 mb-3">
-                <DataRow label="Driver" value={g.driver_version || "N/A"} badge={<Badge tone="ok">WDDM</Badge>} />
+                <DataRow label={t("tel.gpuDrv")} value={g.driver_version || "N/A"} badge={<Badge tone="ok">WDDM</Badge>} />
                 <DataRow
-                  label="Resolución"
+                  label={t("tel.gpuRes")}
                   value={g.resolucion ? `${g.resolucion}${g.refresh_hz ? ` @ ${g.refresh_hz} Hz` : ""}` : "N/D"}
                 />
-                <DataRow label="VRAM dedicada" value={`${vram || "?"} MB`} />
+                <DataRow label="VRAM" value={`${vram || "?"} MB`} />
               </div>
               <MeterBar
-                label="Capacidad VRAM (referencia 16 GB)"
+                label={t("tel.gpuVram")}
                 pct={vram > 0 ? Math.min(100, (vram / 16384) * 100) : 25}
                 rightText={`${vram} MB`}
                 warn={101}
@@ -661,6 +663,7 @@ export function GpuView({ hwState }) {
 }
 
 export function DisksView({ hwState }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const fisicos = hw.discos_fisicos || [];
   const partics = hw.particiones || [];
@@ -669,11 +672,11 @@ export function DisksView({ hwState }) {
   return (
     <div className="grid grid-cols-12 gap-4">
       <Card className="col-span-5">
-        <SectionHeading title="Unidades físicas y S.M.A.R.T." badge={<Badge tone="info">{fisicos.length} unidad(es)</Badge>} />
+        <SectionHeading title={t("tel.dskT")} badge={<Badge tone="info">{t("tel.dskUnit", { n: fisicos.length })}</Badge>} />
         <div className="space-y-2.5">
           {fisicos.length === 0 ? (
             <div className="text-[12px] text-[var(--text-dim)] p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-              Consultando unidades físicas vía WMI…
+              {t("tel.dskLoad")}
             </div>
           ) : (
             fisicos.map((d, idx) => {
@@ -703,15 +706,15 @@ export function DisksView({ hwState }) {
                     <Badge tone={isSsd ? "ok" : "warn"}>{d.tipo || "Disco"}</Badge>
                   </div>
                   <div className="text-[11.5px] text-[var(--text-sec)] font-mono-tabular">
-                    Interfaz: {d.interfaz || "?"} · Capacidad: {d.capacidad_gb || "?"} GB
+                    {t("tel.dskInt")}: {d.interfaz || "?"} · {t("tel.dskCap")}: {d.capacidad_gb || "?"} GB
                   </div>
                   {sm && (
                     <div className={`text-[11px] font-mono-tabular ${smColor}`}>
                       S.M.A.R.T.: {saludS}
-                      {sm.vida_restante_pct != null ? ` · Vida útil: ${sm.vida_restante_pct}%` : ""}
+                      {sm.vida_restante_pct != null ? ` · ${t("tel.dskLife")}: ${sm.vida_restante_pct}%` : ""}
                       {sm.temp_c != null ? ` · Temp: ${sm.temp_c}°C` : ""}
-                      {sm.horas != null ? ` · Uso: ${sm.horas} h` : ""}
-                      {errIo > 0 ? ` · Errores I/O: ${errIo}` : ""}
+                      {sm.horas != null ? ` · ${t("tel.dskHrs")}: ${sm.horas} h` : ""}
+                      {errIo > 0 ? ` · I/O Err: ${errIo}` : ""}
                     </div>
                   )}
                 </div>
@@ -722,7 +725,7 @@ export function DisksView({ hwState }) {
       </Card>
 
       <Card className="col-span-7">
-        <SectionHeading title="Particiones lógicas y ocupación" badge={<Badge tone="ok">{partics.length} volumen(es)</Badge>} />
+        <SectionHeading title={t("tel.ptT")} badge={<Badge tone="ok">{partics.length}</Badge>} />
         <div className="space-y-3">
           {partics.map((p, idx) => {
             const uso = Number(p.uso_pct ?? p.porcentaje ?? 0);
@@ -731,14 +734,14 @@ export function DisksView({ hwState }) {
               <div key={idx} className="p-3.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[13px]">
-                    Volumen {p.letra || p.dispositivo || "?"} ({p.fs || "NTFS"})
+                    {p.letra || p.dispositivo || "?"} ({p.fs || "NTFS"})
                   </span>
-                  <Badge tone={tone}>{uso >= 90 ? "SATURADO" : uso >= 80 ? "CARGA ALTA" : "SALUDABLE"}</Badge>
+                  <Badge tone={tone}>{uso >= 90 ? t("tel.ptSat") : uso >= 80 ? t("tel.ptHigh") : t("tel.ptOk")}</Badge>
                 </div>
                 <MeterBar
-                  label={`Usado: ${p.usado_gb} GB de ${p.total_gb} GB`}
+                  label={t("tel.usedOf", { u: p.usado_gb, t: p.total_gb })}
                   pct={uso}
-                  rightText={`Libre: ${p.libre_gb} GB (${uso.toFixed(1)}%)`}
+                  rightText={t("tel.freeLbl", { f: p.libre_gb, p: uso.toFixed(1) })}
                   warn={80}
                   err={90}
                 />
@@ -752,14 +755,15 @@ export function DisksView({ hwState }) {
 }
 
 export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigate }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const wnet = hw.wifi_dns || {};
   const wf = wnet.wifi || {};
-  const adaptador = String(hw.adaptador_activo || "Ninguno");
+  const adaptador = String(hw.adaptador_activo || "—");
   const latStr = String(hw.latencia_ms || "N/A");
   const latMs = Number.parseFloat(latStr.replace(/[^0-9.]/g, ""));
   const hasLat = !Number.isNaN(latMs) && !latStr.toUpperCase().startsWith("N/A");
-  const conectado = adaptador !== "" && adaptador !== "Ninguno" && !latStr.toUpperCase().startsWith("N/A");
+  const conectado = adaptador !== "" && adaptador !== "—" && adaptador !== "Ninguno" && !latStr.toUpperCase().startsWith("N/A");
   const calidad = hasLat ? Math.max(5, Math.min(100, 100 - latMs / 2.5)) : 0;
 
   const [running, setRunning] = useState(false);
@@ -771,8 +775,8 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
     dl: "—",
     ul: "—",
     server: "Cloudflare Edge",
-    status: "Mide tu velocidad real con 8 flujos de bajada y 4 de subida en paralelo.",
-    subtext: "PULSA GO PARA MEDIR",
+    status: t("tel.netPrompt"),
+    subtext: t("win.pressGo"),
   });
 
   useEffect(() => {
@@ -791,10 +795,10 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
         server: p.server ? `${p.server}${p.isp ? ` · ${p.isp}` : ""}` : s.server,
         subtext:
           p.phase === "download"
-            ? "↓ MIDIENDO BAJADA"
+            ? t("tel.netDlPh")
             : p.phase === "upload"
-            ? "↑ MIDIENDO SUBIDA"
-            : "MIDIENDO LATENCIA",
+            ? t("tel.netUlPh")
+            : t("tel.netPingPh"),
       }));
     });
     const u3 = subscribeEvent("speedtest_done", (res) => {
@@ -809,16 +813,16 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
           jitter: res.jitter_ms,
           dl: res.download_mbps,
           ul: res.upload_mbps,
-          subtext: "TEST COMPLETADO",
-          status: `${res.perfil} · Pérdida: ${res.loss_pct}% · Bajada ${res.download_mbps} Mbps · Subida ${res.upload_mbps} Mbps`,
+          subtext: t("tel.netDone"),
+          status: `${res.perfil} · ${t("tel.netLoss", { p: res.loss_pct })} · DL ${res.download_mbps} Mbps · UL ${res.upload_mbps} Mbps`,
         }));
       } else {
         setSpeed((s) => ({
           ...s,
           phase: "idle",
           mbps: 0,
-          subtext: "ERROR DE RED",
-          status: res?.error || "No se pudo completar el speedtest.",
+          subtext: t("tel.netErr"),
+          status: res?.error || t("tel.netErr"),
         }));
       }
     });
@@ -827,13 +831,13 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
       u2();
       u3();
     };
-  }, []);
+  }, [t]);
 
   async function toggleSpeedtest() {
     if (running) {
       await callApi("speedtest_stop");
       setRunning(false);
-      setSpeed((s) => ({ ...s, phase: "idle", mbps: 0, subtext: "CANCELADO", status: "Prueba cancelada." }));
+      setSpeed((s) => ({ ...s, phase: "idle", mbps: 0, subtext: t("tel.netCancel"), status: t("tel.netCancel") }));
       return;
     }
     setRunning(true);
@@ -845,8 +849,8 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
       jitter: "…",
       dl: "…",
       ul: "…",
-      subtext: "MIDIENDO PING…",
-      status: "Conectando con el nodo más cercano…",
+      subtext: t("tel.netPingPh"),
+      status: t("tel.netConn"),
     }));
     await callApi("speedtest_start");
   }
@@ -854,41 +858,41 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-3">
-        <KpiCard label="Adaptador activo" value={adaptador} sub="Interfaz de salida" toneColor={conectado ? "var(--ok)" : "var(--err)"} />
-        <KpiCard label="Dirección IPv4 local" value={hw.ip_local || "N/A"} sub="Pila TCP/IP" toneColor="var(--accent)" />
+        <KpiCard label="Adapter" value={adaptador} sub={t("tel.netLink")} toneColor={conectado ? "var(--ok)" : "var(--err)"} />
+        <KpiCard label={t("tel.netIp")} value={hw.ip_local || "N/A"} sub="TCP/IP" toneColor="var(--accent)" />
         <KpiCard
-          label="Latencia DNS (Ping)"
+          label={t("tel.netPing")}
           value={latStr}
-          sub={hasLat ? (latMs < 60 ? "Óptima (<60 ms)" : "Elevada") : "Sin respuesta ICMP"}
+          sub={hasLat ? (latMs < 60 ? t("tel.netOpt") : t("tel.netHigh")) : t("tel.netNoIcmp")}
           toneColor={hasLat && latMs < 100 ? "var(--ok)" : "var(--warn)"}
         />
       </div>
 
       <Card>
         <SectionHeading
-          title="Diagnóstico rápido de conectividad y entorno"
-          badge={<Badge tone={conectado ? "ok" : "warn"}>{conectado ? "ONLINE" : "REVISAR"}</Badge>}
+          title={t("tel.netQuick")}
+          badge={<Badge tone={conectado ? "ok" : "warn"}>{conectado ? t("common.online") : t("common.review")}</Badge>}
           right={
             <div className="flex gap-2">
               <Button size="xs" variant="accent" onClick={() => onStartTreeBranch(7)}>
-                Diagnosticar Red (Rama #8)
+                {t("tel.netDiag")}
               </Button>
               <Button size="xs" variant="surface" onClick={() => (onOpenMap2D ? onOpenMap2D("Adaptador de Red") : onNavigate("mapa2d"))}>
-                Ver Panel I/O en Mapa 2D
+                {t("tel.netMap")}
               </Button>
             </div>
           }
         />
         <div className="grid grid-cols-3 gap-3 mb-3">
-          <DataRow label="Estado de enlace" value={conectado ? "Conectado con salida DNS" : "Enlace limitado"} />
-          <DataRow label="Sistema operativo" value={`${hw.so || "?"} (Build ${hw.so_build || "?"})`} />
-          <DataRow label="Tiempo activo" value={hw.uptime || "?"} />
+          <DataRow label={t("tel.netLink")} value={conectado ? t("tel.netConnDns") : t("tel.netLtd")} />
+          <DataRow label={t("telemetry.osTitle")} value={`${hw.so || "?"} (Build ${hw.so_build || "?"})`} />
+          <DataRow label={t("tel.netUptime")} value={hw.uptime || "?"} />
         </div>
         {hasLat && (
           <MeterBar
-            label="Calidad de respuesta de red"
+            label={t("tel.netQual")}
             pct={calidad}
-            rightText={`${latStr} (índice ${Math.round(calidad)}/100)`}
+            rightText={`${latStr} (${Math.round(calidad)}/100)`}
             warn={101}
             err={101}
           />
@@ -897,15 +901,15 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
 
       <Card>
         <SectionHeading
-          title="Speedtest multi-flujo (Ookla style)"
-          subtitle={`Servidor: ${speed.server}`}
+          title="Speedtest"
+          subtitle={speed.server}
         />
 
         <div className="grid grid-cols-4 gap-2 mb-4">
-          <KpiCard label="Ping (ms)" value={speed.ping} sub="Latencia" toneColor="var(--warn)" />
-          <KpiCard label="Jitter (ms)" value={speed.jitter} sub="Estabilidad" toneColor="var(--text)" />
-          <KpiCard label="↓ Bajada (Mbps)" value={speed.dl} sub="8 flujos" toneColor="var(--accent)" />
-          <KpiCard label="↑ Subida (Mbps)" value={speed.ul} sub="4 flujos" toneColor="var(--violet)" />
+          <KpiCard label="Ping (ms)" value={speed.ping} sub="Latency" toneColor="var(--warn)" />
+          <KpiCard label="Jitter (ms)" value={speed.jitter} sub="Stability" toneColor="var(--text)" />
+          <KpiCard label={`↓ ${t("tel.netDl")}`} value={speed.dl} sub="8 streams" toneColor="var(--accent)" />
+          <KpiCard label={`↑ ${t("tel.netUl")}`} value={speed.ul} sub="4 streams" toneColor="var(--violet)" />
         </div>
 
         <div className="flex items-center gap-6 p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
@@ -917,22 +921,20 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
                 <div>
                   Wi-Fi:{" "}
                   {wf.conectado
-                    ? `${wf.ssid || "Activo"} · Señal ${wf.senal_pct ?? "?"}% (${
-                        wf.senal_pct >= 75 ? "Excelente" : wf.senal_pct >= 50 ? "Media" : "Débil"
-                      })${wf.radio ? ` · Radio: ${wf.radio}` : ""}${wf.canal ? ` · Canal: ${wf.canal}` : ""}${
-                        wf.vel_rx_mbps ? ` · Enlace Rx: ${wf.vel_rx_mbps} Mbps` : ""
+                    ? `${wf.ssid || "Wi-Fi"} · ${wf.senal_pct ?? "?"}%${wf.radio ? ` · ${wf.radio}` : ""}${wf.canal ? ` · CH ${wf.canal}` : ""}${
+                        wf.vel_rx_mbps ? ` · Rx ${wf.vel_rx_mbps} Mbps` : ""
                       }`
-                    : "No conectado (enlace por Ethernet o interfaz inalámbrica inactiva)."}
+                    : t("tel.netWifiOff")}
                 </div>
                 <div>
-                  DNS → Sistema: {wnet.dns_sistema_ms ?? "N/D"} ms · Cloudflare 1.1.1.1: {wnet.dns_cloudflare_ms ?? "N/D"} ms · Google 8.8.8.8:{" "}
-                  {wnet.dns_google_ms ?? "N/D"} ms · <strong className="text-[var(--accent)]">Sugerido: {wnet.recomendacion_dns || "Actual"}</strong>
+                  DNS → {wnet.dns_sistema_ms ?? "N/D"} ms · Cloudflare: {wnet.dns_cloudflare_ms ?? "N/D"} ms · Google:{" "}
+                  {wnet.dns_google_ms ?? "N/D"} ms · <strong className="text-[var(--accent)]">{t("tel.netDnsSug")}: {wnet.recomendacion_dns || "—"}</strong>
                 </div>
               </div>
             )}
             <Button variant={running ? "danger" : "primary"} size="lg" onClick={toggleSpeedtest}>
               {running ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              {running ? "Detener test" : "GO · Medir Internet"}
+              {running ? t("stress.cancel") : t("tel.netStart")}
             </Button>
           </div>
         </div>
@@ -942,6 +944,7 @@ export function NetworkView({ hwState, onStartTreeBranch, onOpenMap2D, onNavigat
 }
 
 export function StartupRestoreView({ hwState, pushToast }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const [rp, setRp] = useState(hw.puntos_restauracion || { ok: false, puntos: [] });
   const [arr, setArr] = useState(hw.arranque_resumen || { ok: false, items: [] });
@@ -998,16 +1001,16 @@ export function StartupRestoreView({ hwState, pushToast }) {
     <div className="space-y-4">
       <Card>
         <SectionHeading
-          title="Puntos de restauración de Windows"
-          subtitle={rp.recomendacion || "Crea un respaldo antes de actualizar drivers o tocar ajustes."}
+          title={t("tel.rpT")}
+          subtitle={rp.recomendacion || t("nav.startupRestore")}
           badge={
             <Badge tone={!rp.ok ? "neutral" : !rp.proteccion_activa ? "err" : rp.alerta_sin_reciente ? "warn" : "ok"}>
-              {!rp.ok ? "NO DISPONIBLE" : !rp.proteccion_activa ? "PROTECCIÓN APAGADA" : `${rp.total || 0} PUNTO(S)`}
+              {!rp.ok ? t("tel.rpNa") : !rp.proteccion_activa ? t("tel.rpOff") : t("tel.rpPts", { n: rp.total || 0 })}
             </Badge>
           }
           right={
             <Button size="xs" variant="surface" onClick={refreshRp} disabled={busyRp}>
-              <RefreshCw className={`w-3.5 h-3.5 ${busyRp ? "animate-spin" : ""}`} /> Actualizar
+              <RefreshCw className={`w-3.5 h-3.5 ${busyRp ? "animate-spin" : ""}`} /> {t("common.refresh")}
             </Button>
           }
         />
@@ -1015,7 +1018,7 @@ export function StartupRestoreView({ hwState, pushToast }) {
         <div className="space-y-1.5 mb-3">
           {(rp.puntos || []).length === 0 ? (
             <div className="text-[12px] text-[var(--text-dim)] p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-              No hay puntos de restauración listados aún.
+              {t("tel.rpNone")}
             </div>
           ) : (
             (rp.puntos || []).slice(0, 6).map((p, idx) => (
@@ -1032,26 +1035,26 @@ export function StartupRestoreView({ hwState, pushToast }) {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="primary" onClick={async () => {
             const r = await callApi("restore_create");
-            pushToast(r?.ok ? "Consola UAC abierta para crear Punto de Restauración." : r?.error || "Error", r?.ok ? "ok" : "err");
+            pushToast(r?.ok ? t("win.restoreToastOk") : r?.error || t("win.restoreToastErr"), r?.ok ? "ok" : "err");
           }}>
-            <Shield className="w-3.5 h-3.5" /> Crear punto ahora (UAC)
+            <Shield className="w-3.5 h-3.5" /> {t("express.createRestore")}
           </Button>
           <Button size="sm" variant="accent" onClick={async () => {
             const r = await callApi("restore_enable_protection");
-            pushToast(r?.ok ? "Consola UAC abierta para activar Protección C:." : r?.error || "Error", r?.ok ? "ok" : "err");
+            pushToast(r?.ok ? t("win.restoreToastOk") : r?.error || t("win.restoreToastErr"), r?.ok ? "ok" : "err");
           }}>
-            Activar Protección C:
+            {t("tel.rpEnableC")}
           </Button>
           <Button size="sm" variant="warn" onClick={() => callApi("restore_open_rstrui")}>
-            <RotateCcw className="w-3.5 h-3.5" /> Restaurar Sistema (Windows)
+            <RotateCcw className="w-3.5 h-3.5" /> {t("tel.rpWin")}
           </Button>
         </div>
       </Card>
 
       <Card>
         <SectionHeading
-          title="Aplicaciones de arranque (StartupApproved + MITRE T1547.001)"
-          subtitle="Desactivar un programa usa el interruptor oficial de Windows sin borrar archivos."
+          title={t("tel.stT")}
+          subtitle={t("tel.stSub")}
           badge={
             <div className="flex gap-1.5">
               <Badge tone="info">{arr.habilitadas ?? 0} / {(arr.items || []).length} activas</Badge>
@@ -1066,12 +1069,12 @@ export function StartupRestoreView({ hwState, pushToast }) {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtrar por nombre, editor, origen o riesgo…"
+              placeholder={t("tel.stFilter")}
               className="w-full h-8 pl-8 pr-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
           <Button size="sm" variant="surface" onClick={rescanArr} disabled={busyArr}>
-            <RefreshCw className={`w-3.5 h-3.5 ${busyArr ? "animate-spin" : ""}`} /> Re-escanear
+            <RefreshCw className={`w-3.5 h-3.5 ${busyArr ? "animate-spin" : ""}`} /> {t("tel.stRescan")}
           </Button>
         </div>
 
@@ -1113,7 +1116,7 @@ export function StartupRestoreView({ hwState, pushToast }) {
                   variant={it.habilitada ? (riesgo === "sospechoso" ? "danger" : "surface") : "primary"}
                   onClick={() => toggleApp(it)}
                 >
-                  {it.habilitada ? "Desactivar" : "Activar"}
+                  {it.habilitada ? t("tel.stDis") : t("tel.stEn")}
                   {it.requiere_uac ? " (UAC)" : ""}
                 </Button>
               </div>
@@ -1126,6 +1129,7 @@ export function StartupRestoreView({ hwState, pushToast }) {
 }
 
 export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const upgrades = hwState?.upgrades || [];
   const bios = hwState?.bios || {};
@@ -1134,17 +1138,13 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
   const evs = hw.eventos_criticos || {};
   const lb = hw.linea_base_diff || {};
 
-  const [iaText, setIaText] = useState(
-    "Presiona 'Ejecutar Auditoría IA' para evaluar equilibrio CPU/RAM/GPU/SSD, cuellos de botella y salud térmica mediante analizar-dispositivo-ia."
-  );
-  const [iaBadge, setIaBadge] = useState({ text: "Listo", tone: "info" });
+  const [iaText, setIaText] = useState("");
+  const [iaBadge, setIaBadge] = useState({ text: "", tone: "info" });
   const [busyIa, setBusyIa] = useState(false);
 
-  const [tempMsg, setTempMsg] = useState("Escanea únicamente directorios temporales de usuario (rechaza symlinks y rutas de sistema).");
-  const [benchMsg, setBenchMsg] = useState("Mide velocidad secuencial real de escritura (con fsync) y lectura de 32 MB.");
-  const [dismMsg, setDismMsg] = useState(
-    `Drivers PnP con error: ${pnp.errores_criticos ?? 0} · Reinicio pendiente: ${pnp.reinicio_pendiente ? "Sí" : "No"}`
-  );
+  const [tempMsg, setTempMsg] = useState("");
+  const [benchMsg, setBenchMsg] = useState("");
+  const [dismMsg, setDismMsg] = useState("");
   const [busyBench, setBusyBench] = useState(false);
   const [busyDism, setBusyDism] = useState(false);
   const [biosWizardOpen, setBiosWizardOpen] = useState(false);
@@ -1184,21 +1184,21 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
     <div className="space-y-4">
       <Card>
         <SectionHeading
-          title="Auditoría forense IA — Hardware PC / Laptop (Gemini + Heurística)"
-          badge={<Badge tone={iaBadge.tone}>{iaBadge.text}</Badge>}
+          title={t("tel.aiT")}
+          badge={<Badge tone={iaBadge.tone}>{iaBadge.text || t("win.active")}</Badge>}
           right={
             <Button size="sm" variant="primary" onClick={runIaAudit} disabled={busyIa}>
-              <Sparkles className="w-3.5 h-3.5" /> {busyIa ? "Analizando…" : "Ejecutar Auditoría IA"}
+              <Sparkles className="w-3.5 h-3.5" /> {busyIa ? t("tel.aiBusy") : t("tel.aiRun")}
             </Button>
           }
         />
         <pre className="p-3.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-mono-tabular text-[12px] text-[var(--text-sec)] whitespace-pre-wrap max-h-[180px] overflow-y-auto">
-          {iaText}
+          {iaText || t("tel.aiRun")}
         </pre>
       </Card>
 
       <Card>
-        <SectionHeading title="Asistente de upgrades determinista" badge={<Badge tone="ok">{upgrades.length} recomendación(es)</Badge>} />
+        <SectionHeading title={t("tel.aiUpgT")} badge={<Badge tone="ok">{upgrades.length}</Badge>} />
         <div className="space-y-2">
           {upgrades.map((u, i) => (
             <div
@@ -1220,41 +1220,41 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
 
       <div className="grid grid-cols-2 gap-4">
         <Card>
-          <SectionHeading title="Limpiador seguro (%TEMP% usuario)" />
-          <p className="text-[12px] text-[var(--text-sec)] mb-3">{tempMsg}</p>
+          <SectionHeading title={t("tel.tmpT")} />
+          <p className="text-[12px] text-[var(--text-sec)] mb-3">{tempMsg || "%TEMP%"}</p>
           <div className="flex gap-2">
             <Button size="sm" variant="surface" onClick={async () => {
               const r = await callApi("scan_temp_files");
               if (r?.ok) setTempMsg(`Detectados ${r.archivos} archivo(s) (~${Number(r.mb || 0).toFixed(2)} MB) seguros.`);
             }}>
-              <Search className="w-3.5 h-3.5" /> Escanear
+              <Search className="w-3.5 h-3.5" /> {t("tel.tmpScan")}
             </Button>
             <Button size="sm" variant="primary" onClick={async () => {
               const r = await callApi("clean_temp_files");
               if (r?.ok) setTempMsg(`Liberados ${Number(r.mb_liberados || 0).toFixed(2)} MB (${r.eliminados} borrados, ${r.omitidos} omitidos).`);
             }}>
-              <Trash2 className="w-3.5 h-3.5" /> Limpiar temporales
+              <Trash2 className="w-3.5 h-3.5" /> {t("win.delete")}
             </Button>
           </div>
         </Card>
 
         <Card>
-          <SectionHeading title="Benchmark rápido de disco (32 MB)" />
-          <p className="text-[12px] text-[var(--text-sec)] mb-3 font-mono-tabular">{benchMsg}</p>
+          <SectionHeading title={t("tel.bnT")} />
+          <p className="text-[12px] text-[var(--text-sec)] mb-3 font-mono-tabular">{benchMsg || "32 MB fsync"}</p>
           <Button
             size="sm"
             variant="accent"
             disabled={busyBench}
             onClick={async () => {
               setBusyBench(true);
-              setBenchMsg("Escribiendo y leyendo 32 MB en disco…");
+              setBenchMsg(t("tel.bnBusy"));
               const r = await callApi("run_disk_benchmark");
               setBusyBench(false);
               if (r?.ok) setBenchMsg(`Escritura: ${r.write_mb_s} MB/s · Lectura: ${r.read_mb_s} MB/s · ${r.perfil}`);
               else setBenchMsg(r?.error || "Error en benchmark.");
             }}
           >
-            <Gauge className="w-3.5 h-3.5" /> {busyBench ? "Midiendo…" : "Medir velocidad disco"}
+            <Gauge className="w-3.5 h-3.5" /> {busyBench ? t("tel.bnBusy") : t("tel.bnRun")}
           </Button>
         </Card>
 
@@ -1285,27 +1285,27 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
         </Card>
 
         <Card>
-          <SectionHeading title="Forense de eventos (14d) y línea base" />
+          <SectionHeading title={t("tel.evT")} />
           <div className="font-mono-tabular text-[11.5px] text-[var(--text-sec)] space-y-1 mb-3">
             <div>
-              Apagones (41): {evs.kernel_power_41 ?? 0} · BSOD (1001): {evs.bsod_1001 ?? 0} · WHEA: {evs.whea_hw ?? 0} · Disco I/O: {evs.disk_io ?? 0} · Minidumps: {evs.minidumps_recientes ?? 0}
+              KP(41): {evs.kernel_power_41 ?? 0} · BSOD(1001): {evs.bsod_1001 ?? 0} · WHEA: {evs.whea_hw ?? 0} · Disk I/O: {evs.disk_io ?? 0} · Minidumps: {evs.minidumps_recientes ?? 0}
             </div>
             <div>
               {evLista.length > 0
-                ? `Último: [${evLista[0].fecha}] ${evLista[0].tipo}`
-                : "Sin eventos críticos registrados en 14 días."}
+                ? `[${evLista[0].fecha}] ${evLista[0].tipo}`
+                : t("tel.evNone")}
             </div>
-            {lb.resumen && <div className="text-[var(--accent)]">Línea base: {lb.resumen}</div>}
+            {lb.resumen && <div className="text-[var(--accent)]">{t("tel.baseline")}: {lb.resumen}</div>}
           </div>
           <Button size="sm" variant="primary" onClick={onRunExpress}>
-            <Zap className="w-3.5 h-3.5" /> Abrir Auto-Diagnóstico Express
+            <Zap className="w-3.5 h-3.5" /> {t("tel.evExp")}
           </Button>
         </Card>
       </div>
 
       <Card>
         <SectionHeading
-          title="Asistente BIOS / UEFI y virtualización"
+          title={t("tel.bioT")}
           subtitle={`Placa: ${bios.mb_vendor || "?"} (BIOS ${bios.bios_version || "?"}) · CPU: ${bios.cpu_vendor || "?"} · Tecla manual: ${bios.tecla_bios || "F2 / DEL"}`}
           badge={
             <div className="flex gap-1.5">
@@ -1335,19 +1335,19 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
               setBiosWizardOpen(true);
             }}
           >
-            <Wrench className="w-3.5 h-3.5" /> Reiniciar a BIOS / UEFI (3 avisos)
+            <Wrench className="w-3.5 h-3.5" /> {t("tel.bioRestart")}
           </Button>
           <Button size="sm" variant="accent" onClick={async () => {
             const r = await callApi("bios_enable_virtualization");
-            pushToast(r?.ok ? "Consola elevada abierta para habilitar VirtualMachinePlatform + WSL2." : r?.error || "Error", r?.ok ? "ok" : "err");
+            pushToast(r?.ok ? t("win.restoreToastOk") : r?.error || t("win.restoreToastErr"), r?.ok ? "ok" : "err");
           }}>
-            <Cpu className="w-3.5 h-3.5" /> Virtualización Windows (DISM)
+            <Cpu className="w-3.5 h-3.5" /> {t("tel.bioVirt")}
           </Button>
           <Button size="sm" variant="primary" onClick={async () => {
             const r = await callApi("restore_create");
-            pushToast(r?.ok ? "Consola UAC abierta para crear Punto de Restauración previo." : r?.error || "Error", r?.ok ? "ok" : "err");
+            pushToast(r?.ok ? t("win.restoreToastOk") : r?.error || t("win.restoreToastErr"), r?.ok ? "ok" : "err");
           }}>
-            <Shield className="w-3.5 h-3.5" /> Punto Restauración Previo
+            <Shield className="w-3.5 h-3.5" /> {t("tel.bioRest")}
           </Button>
         </div>
       </Card>
@@ -1355,7 +1355,7 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
       {/* Modal Guiado de 3 Advertencias Fundamentales antes de reiniciar a BIOS/UEFI */}
       <Modal
         open={biosWizardOpen}
-        title="Advertencias de Seguridad antes de BIOS / UEFI"
+        title={t("tel.bioWarnT")}
         badge={
           <Badge tone={biosStep === Math.max(0, biosAdv.length - 1) ? "err" : "warn"}>
             ADVERTENCIA {biosStep + 1} DE {Math.max(1, biosAdv.length)}
@@ -1402,17 +1402,17 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
                       onChange={(e) => setBiosConfirmChecked(e.target.checked)}
                       className="mt-0.5 accent-[var(--ok)]"
                     />
-                    <span>Confirmo que cerré mis archivos, entendí las 3 advertencias y deseo reiniciar directo a la BIOS.</span>
+                    <span>{t("tel.bioChk")}</span>
                   </label>
                 )}
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex gap-2">
                   <Button size="sm" variant="surface" onClick={() => setBiosWizardOpen(false)}>
-                    Cancelar
+                    {t("common.cancel")}
                   </Button>
                   <Button size="sm" variant="surface" disabled={biosStep === 0} onClick={() => setBiosStep((s) => Math.max(0, s - 1))}>
-                    Atrás
+                    {t("win.prev")}
                   </Button>
                 </div>
                 <Button
@@ -1426,10 +1426,10 @@ export function BiosMaintenanceView({ hwState, onRunExpress, pushToast }) {
                     }
                     setBiosWizardOpen(false);
                     const r = await callApi("bios_reboot_uefi");
-                    pushToast(r?.ok ? "Reinicio directo a BIOS/UEFI programado." : r?.error || "No disponible", r?.ok ? "ok" : "err");
+                    pushToast(r?.ok ? t("win.restoreToastOk") : r?.error || t("win.restoreToastErr"), r?.ok ? "ok" : "err");
                   }}
                 >
-                  {cur.boton || (isLast ? "Reiniciar a BIOS / UEFI" : "Siguiente advertencia")}
+                  {cur.boton || (isLast ? t("tel.bioRestart") : t("tel.bioNext"))}
                 </Button>
               </div>
             </div>

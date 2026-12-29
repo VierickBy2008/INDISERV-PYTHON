@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../i18n/context";
 import {
   Camera,
   Image as ImageIcon,
@@ -351,6 +352,7 @@ export function DiscordProfileCard({
   onUploadBanner,
   onRemoveBanner,
 }) {
+  const { t } = useI18n();
   const effectiveFrame =
     previewItem?.category === "frame" ? previewItem.item_id : user?.equipped_frame || "frame_none";
   const effectiveOverlay =
@@ -396,13 +398,13 @@ export function DiscordProfileCard({
               onClick={onUploadBanner}
               className="px-2.5 py-1 rounded-lg bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <ImageIcon className="w-3.5 h-3.5 text-[var(--accent)]" /> Cambiar portada
+              <ImageIcon className="w-3.5 h-3.5 text-[var(--accent)]" /> {t("acc.chgBanner")}
             </button>
             {user?.banner_data && (
               <button
                 type="button"
                 onClick={onRemoveBanner}
-                title="Quitar portada"
+                title={t("acc.rmBanner")}
                 className="p-1.5 rounded-lg bg-black/65 hover:bg-red-500/80 backdrop-blur-md border border-white/15 text-white cursor-pointer transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -443,11 +445,11 @@ export function DiscordProfileCard({
               <button
                 type="button"
                 onClick={onUploadAvatar}
-                title="Cambiar foto de perfil"
+                title={t("acc.chgPhoto")}
                 className="absolute inset-1 rounded-full bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-[10px] font-semibold text-white cursor-pointer transition-opacity z-20"
               >
                 <Camera className="w-4 h-4 mb-0.5" />
-                Cambiar
+                {t("acc.chgPhoto")}
               </button>
             )}
           </div>
@@ -482,39 +484,39 @@ export function DiscordProfileCard({
                 style={{ color: stMeta.color }}
               >
                 <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: stMeta.color }} />
-                {stMeta.label}
+                {user?.operator_status === "diagnosing" ? t("acc.stDiag") : t("acc.stOnline")}
               </span>
             </div>
             <div className="text-[11.5px] font-mono-tabular text-[var(--text-dim)] mt-0.5">
-              {user?.public_slug ? `@${user.public_slug} · ` : ""}DNI {user?.dni || "LOCAL"} · {user?.correo || "Operador"}
+              {user?.public_slug ? `@${user.public_slug} · ` : ""}DNI {user?.dni || "LOCAL"} · {user?.correo || t("acc.operator")}
             </div>
           </div>
 
           <div className="pt-2 border-t border-white/10">
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-dim)] mb-0.5">
-              Acerca de mí
+              {t("acc.aboutMe")}
             </div>
             <p className="text-[12px] text-[var(--text-sec)] leading-relaxed">
-              {user?.bio || "Operador técnico verificado en IndiServ Analytica. Personaliza tu bio, avatar y cosméticos."}
+              {user?.bio || t("acc.defaultBio")}
             </p>
           </div>
 
           {editable && (
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
               <Button size="xs" variant="primary" onClick={onUploadAvatar}>
-                <Camera className="w-3.5 h-3.5" /> Subir foto
+                <Camera className="w-3.5 h-3.5" /> {t("acc.upPhoto")}
               </Button>
               {user?.avatar_data && (
                 <Button size="xs" variant="danger" onClick={onRemoveAvatar}>
-                  <Trash2 className="w-3 h-3" /> Quitar foto
+                  <Trash2 className="w-3 h-3" /> {t("acc.rmPhoto")}
                 </Button>
               )}
               <Button size="xs" variant="accent" onClick={onUploadBanner}>
-                <ImageIcon className="w-3.5 h-3.5" /> Subir portada
+                <ImageIcon className="w-3.5 h-3.5" /> {t("acc.upBanner")}
               </Button>
               {user?.banner_data && (
                 <Button size="xs" variant="danger" onClick={onRemoveBanner}>
-                  <Trash2 className="w-3 h-3" /> Quitar portada
+                  <Trash2 className="w-3 h-3" /> {t("acc.rmBanner")}
                 </Button>
               )}
             </div>
@@ -526,7 +528,7 @@ export function DiscordProfileCard({
           <div className="mt-3 p-2.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/50 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1">
-                <Eye className="w-3 h-3" /> Vista previa activa
+                <Eye className="w-3 h-3" /> {t("acc.previewBadge")}
               </div>
               <div className="text-[12px] font-semibold text-[var(--text)] truncate">
                 {previewItem.nombre || previewItem.name || previewItem.item_id}
@@ -538,7 +540,7 @@ export function DiscordProfileCard({
                   <CreditCard className="w-3 h-3" /> S/ {(Number(previewItem.price_cents) / 100).toFixed(2)}
                 </Button>
               )}
-              <Button size="xs" variant="ghost" onClick={onClearPreview} title="Quitar vista previa">
+              <Button size="xs" variant="ghost" onClick={onClearPreview} title={t("acc.clearPrev")}>
                 <X className="w-3.5 h-3.5" />
               </Button>
             </div>

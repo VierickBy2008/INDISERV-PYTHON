@@ -96,7 +96,7 @@ export default function AuthPortal({
     e?.preventDefault();
     setError("");
     if (!dni.trim() || !correo.trim() || !password) {
-      setError("Completa DNI, correo corporativo y contraseña.");
+      setError(t("auth.errFillAll"));
       return;
     }
     setBusy(true);
@@ -115,7 +115,7 @@ export default function AuthPortal({
       setOtpCode("");
       setMode("otp");
     } else {
-      setError(res?.error || res?.error_conexion || "Credenciales inválidas.");
+      setError(res?.error || res?.error_conexion || t("auth.errCreds"));
     }
   }
 
@@ -123,11 +123,11 @@ export default function AuthPortal({
     e?.preventDefault();
     setError("");
     if (!acceptPolicy) {
-      setError("Debes aceptar la Política de Privacidad v2.0 antes de registrarte.");
+      setError(t("auth.errPolicy"));
       return;
     }
     if (!dni.trim() || !nickname.trim() || !correo.trim() || !password) {
-      setError("Completa todos los campos del registro.");
+      setError(t("auth.errFillAll"));
       return;
     }
     setBusy(true);
@@ -152,7 +152,7 @@ export default function AuthPortal({
     e?.preventDefault();
     setError("");
     if (!dni.trim() || !correo.trim()) {
-      setError("Ingresa tu DNI y correo registrado.");
+      setError(t("auth.errFillAll"));
       return;
     }
     setBusy(true);
@@ -179,7 +179,7 @@ export default function AuthPortal({
     if (!otpCtx) return;
     setError("");
     if (otpCode.trim().length < 6) {
-      setError("Ingresa el código OTP de 6 dígitos enviado a tu correo.");
+      setError(t("auth.errOtp6"));
       return;
     }
     setBusy(true);
@@ -191,7 +191,7 @@ export default function AuthPortal({
     } else {
       if (newPassword.length < 8) {
         setBusy(false);
-        setError("La nueva contraseña debe tener al menos 8 caracteres.");
+        setError(t("auth.errPwdLen"));
         return;
       }
       res = await callApi(
@@ -210,14 +210,14 @@ export default function AuthPortal({
       setMode("login");
       setPassword("");
     } else {
-      setError(res?.error || res?.error_conexion || "Código incorrecto o expirado.");
+      setError(res?.error || res?.error_conexion || t("auth.errOtpBad"));
     }
   }
 
   async function handleOAuth(provider) {
     setError("");
     if (mode === "register" && !acceptPolicy) {
-      setError("Acepta la Política de Privacidad antes de continuar con OAuth.");
+      setError(t("auth.errPolicy"));
       return;
     }
     setOauthWaiting(true);
@@ -302,7 +302,7 @@ export default function AuthPortal({
               {t("auth.verifyingSession")}
             </h2>
             <p className="text-[12px] text-[var(--text-sec)] mt-1">
-              Validando token y huella de dispositivo en Supabase…
+              {t("auth.validatingSupa")}
             </p>
             <div className="w-full h-1.5 rounded-full bg-[var(--surface)] overflow-hidden mt-5">
               <div className="topbar-activity-runner" />
@@ -326,16 +326,16 @@ export default function AuthPortal({
                   <Badge tone="info">{themeMeta.display_name}</Badge>
                 </div>
                 <h1 className="text-[18px] font-bold text-[var(--text)] tracking-tight">
-                  {mode === "login" && "Portal de Seguridad Técnica"}
-                  {mode === "register" && "Registro de Nuevo Operador"}
-                  {mode === "recover" && "Recuperar Acceso por OTP"}
-                  {mode === "otp" && "Verificación en Dos Pasos (OTP)"}
+                  {mode === "login" && t("auth.portalTitle")}
+                  {mode === "register" && t("auth.regTitle")}
+                  {mode === "recover" && t("auth.recTitle")}
+                  {mode === "otp" && t("auth.otpTitle")}
                 </h1>
                 <p className="text-[12px] text-[var(--text-sec)] mt-0.5">
-                  {mode === "login" && "Autenticación de operador para telemetría y diagnóstico experto."}
-                  {mode === "register" && "Crea tu perfil verificado con protección ARCO y nube privada."}
-                  {mode === "recover" && "Enviaremos un código temporal de 6 dígitos a tu correo registrado."}
-                  {mode === "otp" && `Código enviado a ${otpCtx?.masked_email || correo}`}
+                  {mode === "login" && t("auth.portalSub")}
+                  {mode === "register" && t("auth.regSub")}
+                  {mode === "recover" && t("auth.recSub")}
+                  {mode === "otp" && t("auth.otpSentTo", { email: otpCtx?.masked_email || correo })}
                 </p>
               </div>
 
@@ -345,18 +345,18 @@ export default function AuthPortal({
                   <form onSubmit={handleLogin} className="space-y-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">
-                        DNI del operador
+                        {t("auth.dniLabel")}
                       </label>
                       <input
                         value={dni}
                         onChange={(e) => setDni(e.target.value)}
-                        placeholder="Ej. 75509123"
+                        placeholder={t("auth.dniPh")}
                         className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[13px] text-[var(--text)] placeholder:text-[var(--text-dim)] focus:outline-none focus:border-[var(--accent)]"
                       />
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">
-                        Correo corporativo / institucional
+                        {t("auth.emailLabel")}
                       </label>
                       <input
                         type="email"
@@ -368,7 +368,7 @@ export default function AuthPortal({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">
-                        Contraseña de acceso
+                        {t("auth.pwdLabel")}
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -406,7 +406,7 @@ export default function AuthPortal({
 
                     <div className="flex items-center gap-3 py-1">
                       <div className="flex-1 h-px bg-[var(--border)]" />
-                      <span className="text-[11px] text-[var(--text-dim)]">o ingresa tu DNI y continúa con</span>
+                      <span className="text-[11px] text-[var(--text-dim)]">{t("auth.orDniCont")}</span>
                       <div className="flex-1 h-px bg-[var(--border)]" />
                     </div>
 
@@ -414,10 +414,10 @@ export default function AuthPortal({
                       <div className="space-y-2">
                         <div className="flex items-center justify-center gap-2 text-[12px] text-[var(--accent)] py-1.5">
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          Esperando confirmación en tu navegador…
+                          {t("auth.waitBrowser")}
                         </div>
                         <Button type="button" variant="danger" size="md" className="w-full" onClick={cancelOAuth}>
-                          Cancelar espera en navegador
+                          {t("auth.cancelBrowser")}
                         </Button>
                       </div>
                     ) : (
@@ -458,22 +458,22 @@ export default function AuthPortal({
                         <input
                           value={dni}
                           onChange={(e) => setDni(e.target.value)}
-                          placeholder="8 dígitos"
+                          placeholder={t("auth.dniPh")}
                           className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">Alias / Nickname</label>
+                        <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">{t("auth.nickLabel")}</label>
                         <input
                           value={nickname}
                           onChange={(e) => setNickname(e.target.value)}
-                          placeholder="Ej. TechPro"
+                          placeholder="TechPro"
                           className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                         />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">Correo electrónico</label>
+                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">{t("auth.emailLabel")}</label>
                       <input
                         type="email"
                         value={correo}
@@ -483,7 +483,7 @@ export default function AuthPortal({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">Contraseña (mín. 8 caracteres)</label>
+                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">{t("auth.pwdMinLabel")}</label>
                       <input
                         type="password"
                         value={password}
@@ -500,16 +500,13 @@ export default function AuthPortal({
                         onChange={(e) => setAcceptPolicy(e.target.checked)}
                         className="mt-0.5 accent-[var(--accent)]"
                       />
-                      <span>
-                        Acepto la{" "}
-                        <button
-                          type="button"
-                          onClick={onOpenLegal}
-                          className="text-[var(--accent)] hover:underline cursor-pointer"
-                        >
-                          Política de Privacidad ({boot?.legal_version || "v2.0"})
-                        </button>
-                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenLegal}
+                        className="text-[var(--accent)] hover:underline cursor-pointer text-start"
+                      >
+                        {t("auth.acceptPolicy", { ver: boot?.legal_version || "v2.0" })}
+                      </button>
                     </label>
 
                     {error && (
@@ -520,7 +517,7 @@ export default function AuthPortal({
 
                     <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
                       {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                      Enviar código OTP de registro
+                      {t("auth.sendRegOtp")}
                     </Button>
 
                     <Button
@@ -530,7 +527,7 @@ export default function AuthPortal({
                       className="w-full"
                       onClick={() => { setError(""); setMode("login"); }}
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" /> Volver al inicio de sesión
+                      <ArrowLeft className="w-3.5 h-3.5" /> {t("auth.backLogin")}
                     </Button>
                   </form>
                 )}
@@ -538,16 +535,16 @@ export default function AuthPortal({
                 {mode === "recover" && (
                   <form onSubmit={handleRecover} className="space-y-3">
                     <div>
-                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">DNI registrado</label>
+                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">{t("auth.dniLabel")}</label>
                       <input
                         value={dni}
                         onChange={(e) => setDni(e.target.value)}
-                        placeholder="Ej. 75509123"
+                        placeholder={t("auth.dniPh")}
                         className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">Correo electrónico</label>
+                      <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">{t("auth.emailLabel")}</label>
                       <input
                         type="email"
                         value={correo}
@@ -563,7 +560,7 @@ export default function AuthPortal({
                     )}
                     <Button type="submit" variant="accent" size="lg" className="w-full" disabled={busy}>
                       {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-                      Enviar código de recuperación
+                      {t("auth.sendRecOtp")}
                     </Button>
                     <Button
                       type="button"
@@ -572,7 +569,7 @@ export default function AuthPortal({
                       className="w-full"
                       onClick={() => { setError(""); setMode("login"); }}
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" /> Volver al inicio de sesión
+                      <ArrowLeft className="w-3.5 h-3.5" /> {t("auth.backLogin")}
                     </Button>
                   </form>
                 )}
@@ -581,7 +578,7 @@ export default function AuthPortal({
                   <form onSubmit={handleVerifyOtp} className="space-y-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">
-                        Código de verificación (6 dígitos)
+                        {t("auth.otpCodeLabel")}
                       </label>
                       <input
                         value={otpCode}
@@ -593,19 +590,19 @@ export default function AuthPortal({
                     {otpCtx?.flow === "recover" && (
                       <div>
                         <label className="block text-[11px] font-semibold text-[var(--text-dim)] mb-1">
-                          Nueva contraseña
+                          {t("auth.newPwdLabel")}
                         </label>
                         <input
                           type="password"
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Mínimo 8 caracteres"
+                          placeholder={t("auth.pwdMinLabel")}
                           className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                         />
                       </div>
                     )}
                     <div className="text-[11.5px] text-[var(--text-dim)] text-center font-mono-tabular">
-                      {otpCtx?.expLeft > 0 ? `Expira en ${mm}:${ss} · Máx. 5 intentos` : "Código expirado."}
+                      {otpCtx?.expLeft > 0 ? t("auth.expiresIn", { time: `${mm}:${ss}` }) : t("auth.expired")}
                     </div>
                     {error && (
                       <div className="text-[12px] text-[var(--err)] bg-[var(--err-soft)] border border-[var(--err)]/30 rounded-lg px-3 py-2">
@@ -614,7 +611,7 @@ export default function AuthPortal({
                     )}
                     <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
                       {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                      Verificar y continuar
+                      {t("auth.verifyEnter")}
                     </Button>
                     <Button
                       type="button"
@@ -623,7 +620,7 @@ export default function AuthPortal({
                       className="w-full"
                       onClick={() => { setError(""); setMode("login"); }}
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" /> Cancelar y volver al Login
+                      <ArrowLeft className="w-3.5 h-3.5" /> {t("auth.cancelBack")}
                     </Button>
                   </form>
                 )}

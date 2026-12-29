@@ -61,6 +61,7 @@ function resolveFaultComponent(category = "") {
 }
 
 export function HardwareMap2DView({ hwState, highlightCategory = "", onOpenTwin3D }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const healthScore = hwState?.health_score ?? 100;
   const faultComp = resolveFaultComponent(highlightCategory);
@@ -276,27 +277,27 @@ export function HardwareMap2DView({ hwState, highlightCategory = "", onOpenTwin3
       {/* Franja superior de resumen técnico — paridad con hardware_map.py */}
       <div className="grid grid-cols-4 gap-3">
         <Card className="!p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">Placa Base</div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">{t("vis.mMobo")}</div>
           <div className="text-[12.5px] font-bold text-[var(--text)] truncate mt-0.5 font-mono-tabular">
             {hw.mb_fabricante || "INDISERV"} {hw.mb_modelo || "SMBIOS"}
           </div>
         </Card>
         <Card className="!p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">Salud Global</div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">{t("vis.mHealth")}</div>
           <div className={`text-[14px] font-bold mt-0.5 font-mono-tabular ${scoreColor}`}>
-            {healthScore}/100 · {healthScore >= 80 ? "Óptimo" : healthScore >= 55 ? "Atención" : "Crítico"}
+            {healthScore}/100 · {healthScore >= 80 ? t("win.optimal") : healthScore >= 55 ? t("common.attention") : t("win.critical")}
           </div>
         </Card>
         <Card className="!p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">Componente en Foco</div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">{t("vis.mSel")}</div>
           <div className="text-[12.5px] font-bold text-[var(--accent)] truncate mt-0.5">
             {faultComp ? `⚠ ${components[faultComp]?.title}` : lockedComp.title}
           </div>
         </Card>
         <Card className="!p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">Procesador</div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-dim)]">{t("receipt.cpu")}</div>
           <div className="text-[12px] font-semibold text-[var(--text-sec)] truncate mt-0.5">
-            {hw.nombre_cpu || "Detectando CPU…"}
+            {hw.nombre_cpu || t("common.loading")}
           </div>
         </Card>
       </div>
@@ -304,12 +305,12 @@ export function HardwareMap2DView({ hwState, highlightCategory = "", onOpenTwin3
       <div className="grid grid-cols-12 gap-4">
         <Card className="col-span-8 flex flex-col">
           <SectionHeading
-            title="Mapa esquemático 2D de placa base y subsistemas"
-            subtitle="Pasa el cursor o haz clic sobre cualquier módulo del PCB para inspeccionar telemetría en vivo."
-            badge={highlightCategory ? <Badge tone="err">Falla: {highlightCategory}</Badge> : <Badge tone="ok">PCB 60 FPS</Badge>}
+            title={t("vis.mTitle")}
+            subtitle={t("vis.mSub")}
+            badge={highlightCategory ? <Badge tone="err">{t("vis.mFault", { c: highlightCategory })}</Badge> : <Badge tone="ok">PCB 60 FPS</Badge>}
             right={
               <Button size="xs" variant="accent" onClick={() => onOpenTwin3D("")}>
-                <Box className="w-3.5 h-3.5" /> Abrir en 3D
+                <Box className="w-3.5 h-3.5" /> {t("vis.mOpen3d")}
               </Button>
             }
           />
@@ -728,12 +729,12 @@ export function HardwareMap2DView({ hwState, highlightCategory = "", onOpenTwin3
               {/* ── LEYENDA DE ESTADOS INTEGRADA ── */}
               <g>
                 <text x="724" y="374" fill="#64748b" fontSize="8.5" fontWeight="700" className="font-mono-tabular">
-                  ESTADO
+                  {t("vis.mStatus").toUpperCase()}
                 </text>
                 {[
-                  ["#10b981", "Óptimo / OK"],
-                  ["#f59e0b", "Advertencia"],
-                  ["#ef4444", "Falla / Alerta"],
+                  ["#10b981", t("win.optimal")],
+                  ["#f59e0b", t("common.attention")],
+                  ["#ef4444", t("win.alert")],
                 ].map(([col, lbl], i) => (
                   <g key={lbl}>
                     <rect x="724" y={383 + i * 20} width="11" height="11" rx="2.5" fill={col} />
@@ -790,10 +791,10 @@ export function HardwareMap2DView({ hwState, highlightCategory = "", onOpenTwin3
           <div className="space-y-3">
             <SectionHeading
               title={activeComp.title}
-              subtitle={hovered ? "Vista previa (cursor)" : "Módulo seleccionado"}
+              subtitle={hovered ? t("vis.mHover") : t("vis.mSel")}
               badge={
                 <Badge tone={activeComp.state === "alert" ? "err" : activeComp.state === "warn" ? "warn" : "ok"}>
-                  {activeComp.state === "alert" ? "ALERTA" : activeComp.state === "warn" ? "ATENCIÓN" : "NOMINAL"}
+                  {activeComp.state === "alert" ? t("win.alert").toUpperCase() : activeComp.state === "warn" ? t("common.attention") : t("vis.mNom")}
                 </Badge>
               }
             />
@@ -818,11 +819,11 @@ export function HardwareMap2DView({ hwState, highlightCategory = "", onOpenTwin3
           </div>
 
           <div className="pt-4 mt-4 space-y-2 border-t border-[var(--border)]">
-            <DataRow label="Equipo" value={hw.equipo_modelo_comercial || (isLaptop ? "Laptop" : "PC Escritorio")} />
-            <DataRow label="Sistema" value={hw.so || "N/D"} />
-            <DataRow label="Uptime" value={hw.uptime || "N/D"} />
+            <DataRow label={t("nav.scanner")} value={hw.equipo_modelo_comercial || (isLaptop ? t("telemetry.laptop") : t("telemetry.desktop"))} />
+            <DataRow label={t("telemetry.osTitle")} value={hw.so || "N/D"} />
+            <DataRow label={t("tel.netUptime")} value={hw.uptime || "N/D"} />
             <Button variant="accent" size="md" className="w-full mt-2" onClick={() => onOpenTwin3D("")}>
-              <Box className="w-4 h-4" /> Lanzar Gemelo Digital 3D
+              <Box className="w-4 h-4" /> {t("vis.mOpen3d")}
             </Button>
           </div>
         </Card>
@@ -864,8 +865,8 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
     if (res?.ok) {
       pushToast(
         res.reused
-          ? `Visor 3D actualizado en la ventana nativa (${res.ticket_id}).`
-          : `Gemelo Digital 3D abierto en ventana nativa 60 FPS (${res.ticket_id}).`,
+          ? t("vis.twUpd", { id: res.ticket_id })
+          : t("vis.twOpen", { id: res.ticket_id }),
         "ok"
       );
     } else if (info?.url) {
@@ -878,9 +879,9 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
     if (!info?.url) return;
     try {
       await navigator.clipboard.writeText(info.url);
-      pushToast("Enlace seguro del Gemelo 3D copiado al portapapeles.", "ok");
+      pushToast(t("common.copied"), "ok");
     } catch {
-      pushToast("Copia manual requerida: usa el botón de navegador.", "warn");
+      pushToast(t("win.ticketSaveErr"), "warn");
     }
   }
 
@@ -888,10 +889,10 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
     if (!info?.ticket_id) return;
     const r = await callApi("rotate_ticket_share_token", info.ticket_id);
     if (r?.ok) {
-      pushToast("Token temporal rotado (válido 72 h). Actualizando QR…", "ok");
+      pushToast(t("vis.twRot"), "ok");
       await loadTwin(info.ticket_id);
     } else {
-      pushToast(r?.error || "No se pudo rotar el token.", "warn");
+      pushToast(r?.error || t("win.ticketSaveErr"), "warn");
     }
   }
 
@@ -929,22 +930,24 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-[16px] font-bold text-[var(--text)]">
-                      Escena 3D lista ({String(info.tipo_equipo || hw.tipo_equipo || "").toLowerCase() === "laptop" ? "Modelo Laptop 3D" : "Modelo PC 3D"})
+                      {t("vis.twReady", {
+                        model: String(info.tipo_equipo || hw.tipo_equipo || "").toLowerCase() === "laptop" ? t("vis.twLap") : t("vis.twPc"),
+                      })}
                     </h3>
                     <Badge tone={info.uploaded ? "ok" : "warn"}>
-                      {info.uploaded ? "Sincronizado en Supabase ✔" : "Sin conexión a la nube"}
+                      {info.uploaded ? t("twin.synced") : t("twin.offline")}
                     </Badge>
                     <Badge tone={info.has_share_token ? "ok" : "info"}>
-                      {info.has_share_token ? "Token temporal 72 h" : "Enlace privado"}
+                      {info.has_share_token ? t("vis.twTok") : t("vis.twPriv")}
                     </Badge>
                   </div>
                   <p className="text-[12.5px] text-[var(--text-sec)] leading-relaxed">
-                    Dispositivo vinculado:{" "}
+                    {t("vis.twLinked")}:{" "}
                     <strong className="text-[var(--accent)]">
-                      {info.modelo_comercial || hw.equipo_modelo_comercial || `${hw.mb_fabricante || ""} ${hw.mb_modelo || ""}`.trim() || "Equipo"}
+                      {info.modelo_comercial || hw.equipo_modelo_comercial || `${hw.mb_fabricante || ""} ${hw.mb_modelo || ""}`.trim() || t("nav.scanner")}
                     </strong>
-                    . Por seguridad anti-clickjacking (<span className="font-mono-tabular text-[var(--text)]">X-Frame-Options: DENY</span>), el visor 3D se lanza en una{" "}
-                    <strong className="text-[var(--text)]">ventana nativa Edge WebView2 independiente</strong> con aceleración WebGL completa.
+                    {" · "}
+                    <span className="font-mono-tabular text-[var(--text)]">X-Frame-Options: DENY</span> · WebView2 / WebGL 60 FPS.
                   </p>
                 </div>
               </div>
@@ -953,34 +956,34 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="p-3 rounded-lg bg-[var(--card)] border border-[var(--border)]">
                   <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)] flex items-center gap-1.5">
-                    <Cpu className="w-3 h-3 text-[var(--accent)]" /> Procesador
+                    <Cpu className="w-3 h-3 text-[var(--accent)]" /> {t("receipt.cpu")}
                   </div>
                   <div className="text-[12px] font-semibold text-[var(--text)] truncate mt-1">
-                    {hw.nombre_cpu || "Telemetría vinculada al ticket"}
+                    {hw.nombre_cpu || "N/D"}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[var(--card)] border border-[var(--border)]">
                   <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)] flex items-center gap-1.5">
-                    <Monitor className="w-3 h-3 text-[var(--ok)]" /> Gráficos / GPU
+                    <Monitor className="w-3 h-3 text-[var(--ok)]" /> {t("receipt.gpu")}
                   </div>
                   <div className="text-[12px] font-semibold text-[var(--text)] truncate mt-1">
-                    {hw.gpu_principal || "GPU registrada"}
+                    {hw.gpu_principal || "N/D"}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[var(--card)] border border-[var(--border)]">
                   <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)] flex items-center gap-1.5">
-                    <HardDrive className="w-3 h-3 text-[var(--warn)]" /> Placa & RAM
+                    <HardDrive className="w-3 h-3 text-[var(--warn)]" /> {t("vis.mMobo")} & RAM
                   </div>
                   <div className="text-[12px] font-semibold text-[var(--text)] truncate mt-1">
-                    {`${hw.mb_fabricante || ""} ${hw.mb_modelo || ""}`.trim() || "Placa Base"} · {hw.ram_total_gb ? `${hw.ram_total_gb} GB` : hw.ram_total_mb || "RAM"}
+                    {`${hw.mb_fabricante || ""} ${hw.mb_modelo || ""}`.trim() || t("vis.mMobo")} · {hw.ram_total_gb ? `${hw.ram_total_gb} GB` : hw.ram_total_mb || "RAM"}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[var(--card)] border border-[var(--border)]">
                   <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)] flex items-center gap-1.5">
-                    <ShieldCheck className="w-3 h-3 text-[var(--ok)]" /> Índice de Salud
+                    <ShieldCheck className="w-3 h-3 text-[var(--ok)]" /> {t("header.healthScore")}
                   </div>
                   <div className="text-[12.5px] font-bold font-mono-tabular text-[var(--ok)] mt-1">
-                    {score}/100 · Ticket {info.ticket_id}
+                    {score}/100 · {info.ticket_id}
                   </div>
                 </div>
               </div>
@@ -1081,9 +1084,30 @@ function getErrores(t) {
 }
 
 export function TicketsView({ onOpenTwin3D, pushToast }) {
+  const { t } = useI18n();
   const [tickets, setTickets] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const TIPO_LABEL_MAP = {
+    Todos: t("tickets.all"),
+    Laptops: t("tickets.laptops"),
+    PCs: t("tickets.desktops"),
+    "Teléfonos": t("tickets.phones"),
+    "Con Alertas": t("tickets.alerts"),
+  };
+  const GROUP_LABEL_MAP = {
+    "Por Fecha": t("vis.tkGDate"),
+    "Por Equipo": t("vis.tkGDev"),
+    "Lista plana": t("vis.tkGFlat"),
+  };
+  const SORT_LABEL_MAP = {
+    "Más recientes": t("vis.tkSNew"),
+    "Más antiguos": t("vis.tkSOld"),
+    "Peor salud": t("vis.tkSWorst"),
+    "Mejor salud": t("vis.tkSBest"),
+    "Modelo (A-Z)": t("vis.tkSMod"),
+  };
 
   // Filtros, agrupación y orden idénticos a ui/modales.py (modal_mis_tickets)
   const [query, setQuery] = useState("");
@@ -1249,18 +1273,18 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
     <div className="space-y-4">
       <Card>
         <SectionHeading
-          title="Centro de flota y tickets privados (PDF / QR / Comparador)"
-          subtitle="Filtra por tipo de dispositivo, agrupa por fecha o equipo y compara diagnósticos Antes / Después."
-          badge={<Badge tone="info">{filtered.length} de {tickets.length} registro(s)</Badge>}
+          title={t("vis.tkMyRep")}
+          subtitle={t("vis.tkSub")}
+          badge={<Badge tone="info">{t("vis.tkRecOf", { f: filtered.length, t: tickets.length })}</Badge>}
           right={
             <div className="flex items-center gap-2">
               {compare.length > 0 && (
                 <Badge tone={compare.length === 2 ? "ok" : "warn"}>
-                  Comparar: {compare.length}/2
+                  {t("tickets.compare")}: {compare.length}/2
                 </Badge>
               )}
               <Button size="xs" variant="surface" onClick={loadAll}>
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Actualizar
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> {t("common.refresh")}
               </Button>
             </div>
           }
@@ -1271,16 +1295,16 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
           <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono-tabular">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--text-sec)]">
               <span>
-                <strong className="text-[var(--text)]">{fleetStats.total}</strong> reportes (
+                <strong className="text-[var(--text)]">{fleetStats.total}</strong> {t("vis.tkTotRep")} (
                 {fleetStats.nPc} PC · {fleetStats.nLap} Lap · {fleetStats.nTel} Tel)
               </span>
               <span>·</span>
               <span>
-                <strong className="text-[var(--text)]">{fleetStats.unicos}</strong> equipo(s)
+                <strong className="text-[var(--text)]">{fleetStats.unicos}</strong> {t("vis.tkUniq")}
               </span>
               <span>·</span>
               <span>
-                Salud prom.{" "}
+                {t("vis.tkAvgH")}{" "}
                 <strong className={fleetStats.avgHealth >= 80 ? "text-[var(--ok)]" : fleetStats.avgHealth >= 55 ? "text-[var(--warn)]" : "text-[var(--err)]"}>
                   {fleetStats.avgHealth}/100
                 </strong>
@@ -1290,11 +1314,11 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
                 <strong className={fleetStats.alertasTot ? "text-[var(--warn)]" : "text-[var(--ok)]"}>
                   {fleetStats.alertasTot}
                 </strong>{" "}
-                alertas ({fleetStats.critTot} crít.)
+                {t("tickets.alerts")} ({fleetStats.critTot} crít.)
               </span>
               <span>·</span>
               <span>
-                Falla top: <strong className="text-[var(--accent)]">{fleetStats.topFalla}</strong>
+                Top: <strong className="text-[var(--accent)]">{fleetStats.topFalla}</strong>
               </span>
             </div>
           </div>
@@ -1307,7 +1331,7 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtrar por ID, modelo, CPU, diagnóstico o fecha…"
+              placeholder={t("vis.tkFltPh")}
               className="w-full h-8.5 pl-8 pr-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[12px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -1317,12 +1341,12 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
             <select
               value={tipoFilter}
               onChange={(e) => setTipoFilter(e.target.value)}
-              aria-label="Filtrar por tipo de equipo"
+              aria-label={t("tickets.all")}
               className="w-full h-8.5 pl-8 pr-2 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[12px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
             >
               {["Todos", "Laptops", "PCs", "Teléfonos", "Con Alertas"].map((opt) => (
                 <option key={opt} value={opt} className="bg-[#0d1117] text-slate-100">
-                  {opt}
+                  {TIPO_LABEL_MAP[opt] || opt}
                 </option>
               ))}
             </select>
@@ -1333,12 +1357,12 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
             <select
               value={groupBy}
               onChange={(e) => setGroupBy(e.target.value)}
-              aria-label="Agrupar tickets"
+              aria-label={t("vis.tkGDate")}
               className="w-full h-8.5 pl-8 pr-2 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[12px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
             >
               {["Por Fecha", "Por Equipo", "Lista plana"].map((opt) => (
                 <option key={opt} value={opt} className="bg-[#0d1117] text-slate-100">
-                  {opt}
+                  {GROUP_LABEL_MAP[opt] || opt}
                 </option>
               ))}
             </select>
@@ -1350,12 +1374,12 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
-                aria-label="Ordenar tickets"
+                aria-label={t("vis.tkSNew")}
                 className="w-full h-8.5 pl-8 pr-2 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[12px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
               >
                 {["Más recientes", "Más antiguos", "Peor salud", "Mejor salud", "Modelo (A-Z)"].map((opt) => (
                   <option key={opt} value={opt} className="bg-[#0d1117] text-slate-100">
-                    {opt}
+                    {SORT_LABEL_MAP[opt] || opt}
                   </option>
                 ))}
               </select>
@@ -1364,7 +1388,7 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
               <Button
                 size="xs"
                 variant="ghost"
-                title="Restablecer filtros"
+                title={t("vis.tkReset")}
                 onClick={() => {
                   setQuery("");
                   setTipoFilter("Todos");
@@ -1391,7 +1415,7 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
                     : "bg-[var(--surface)] text-[var(--text-sec)] border-[var(--border)] hover:text-[var(--text)]"
                 }`}
               >
-                {pill}
+                {TIPO_LABEL_MAP[pill] || pill}
               </button>
             ))}
           </div>
@@ -1403,7 +1427,7 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
               onChange={(e) => setIncludeShareInPdf(e.target.checked)}
               className="accent-[var(--accent)]"
             />
-            <span>Incluir token público 72 h en PDF/QR</span>
+            <span>{t("vis.tkInclTok")}</span>
           </label>
         </div>
 
@@ -1412,25 +1436,25 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
           <div className="mb-3.5 p-4 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[13px] flex items-center gap-1.5 text-[var(--accent)]">
-                <Scale className="w-4 h-4" /> Comparador Forense Antes / Después
+                <Scale className="w-4 h-4" /> {t("vis.tkCmpT")}
               </span>
               <Button size="xs" variant="ghost" onClick={() => setCompare([])}>
-                Cerrar comparador
+                {t("vis.tkCloseCmp")}
               </Button>
             </div>
 
             <div className="grid grid-cols-12 gap-3 text-[12px] font-mono-tabular">
               <div className="col-span-5 p-3 rounded-lg bg-[var(--card)] border border-[var(--border)] space-y-1">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)]">ANTES · {getFechaFmt(comparisonDiff.before) || "Sin fecha"}</div>
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)]">{t("vis.tkBefore")} · {getFechaFmt(comparisonDiff.before) || "—"}</div>
                 <div className="font-bold text-[var(--accent)]">{getTicketId(comparisonDiff.before)}</div>
                 <div className="text-[var(--text)] font-semibold">{getModeloEquipo(comparisonDiff.before)}</div>
-                <div className="text-[var(--text-sec)]">Salud: <strong>{comparisonDiff.scA}/100</strong></div>
+                <div className="text-[var(--text-sec)]">{t("compare.healthScore")}: <strong>{comparisonDiff.scA}/100</strong></div>
                 <div className="text-[var(--text-dim)] truncate">CPU: {comparisonDiff.before.cpu || "N/D"}</div>
                 <div className="text-[var(--text-dim)] truncate">RAM: {comparisonDiff.before.ram || "N/D"}</div>
               </div>
 
               <div className="col-span-2 p-3 rounded-lg bg-[var(--card)] border border-[var(--border)] flex flex-col items-center justify-center text-center">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)]">DELTA</div>
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)]">{t("vis.tkDeltaH")}</div>
                 <div
                   className={`text-[20px] font-extrabold mt-1 ${
                     comparisonDiff.delta > 0
@@ -1442,14 +1466,14 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
                 >
                   {comparisonDiff.delta > 0 ? `+${comparisonDiff.delta}` : comparisonDiff.delta}
                 </div>
-                <div className="text-[10px] text-[var(--text-dim)]">pts salud</div>
+                <div className="text-[10px] text-[var(--text-dim)]">{t("vis.tkPtsH")}</div>
               </div>
 
               <div className="col-span-5 p-3 rounded-lg bg-[var(--card)] border border-[var(--border)] space-y-1">
-                <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)]">DESPUÉS · {getFechaFmt(comparisonDiff.after) || "Sin fecha"}</div>
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-dim)]">{t("vis.tkAfter")} · {getFechaFmt(comparisonDiff.after) || "—"}</div>
                 <div className="font-bold text-[var(--accent)]">{getTicketId(comparisonDiff.after)}</div>
                 <div className="text-[var(--text)] font-semibold">{getModeloEquipo(comparisonDiff.after)}</div>
-                <div className="text-[var(--text-sec)]">Salud: <strong>{comparisonDiff.scB}/100</strong></div>
+                <div className="text-[var(--text-sec)]">{t("compare.healthScore")}: <strong>{comparisonDiff.scB}/100</strong></div>
                 <div className="text-[var(--text-dim)] truncate">CPU: {comparisonDiff.after.cpu || "N/D"}</div>
                 <div className="text-[var(--text-dim)] truncate">RAM: {comparisonDiff.after.ram || "N/D"}</div>
               </div>
@@ -1457,9 +1481,9 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
 
             <div className="grid grid-cols-3 gap-2.5 text-[11.5px]">
               <div className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)]">
-                <div className="font-semibold text-[var(--text)] mb-1">Cambios de Hardware ({comparisonDiff.hwDiffs.length})</div>
+                <div className="font-semibold text-[var(--text)] mb-1">HW ({comparisonDiff.hwDiffs.length})</div>
                 {comparisonDiff.hwDiffs.length === 0 ? (
-                  <div className="text-[var(--text-dim)]">Sin cambios de componentes.</div>
+                  <div className="text-[var(--text-dim)]">{t("vis.tkNoHw")}</div>
                 ) : (
                   comparisonDiff.hwDiffs.map((d, i) => (
                     <div key={i} className="text-[var(--text-sec)] truncate">
@@ -1469,9 +1493,9 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
                 )}
               </div>
               <div className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)]">
-                <div className="font-semibold text-[var(--ok)] mb-1">Alertas Resueltas ({comparisonDiff.resolved.length})</div>
+                <div className="font-semibold text-[var(--ok)] mb-1">{t("vis.tkRes", { n: comparisonDiff.resolved.length })}</div>
                 {comparisonDiff.resolved.length === 0 ? (
-                  <div className="text-[var(--text-dim)]">Ninguna alerta cerrada.</div>
+                  <div className="text-[var(--text-dim)]">{t("vis.tkNoRes")}</div>
                 ) : (
                   comparisonDiff.resolved.map((x, i) => (
                     <div key={i} className="text-[var(--ok)] truncate">✓ {x}</div>
@@ -1479,9 +1503,9 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
                 )}
               </div>
               <div className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--border)]">
-                <div className="font-semibold text-[var(--warn)] mb-1">Alertas Nuevas ({comparisonDiff.added.length})</div>
+                <div className="font-semibold text-[var(--warn)] mb-1">{t("vis.tkAdd", { n: comparisonDiff.added.length })}</div>
                 {comparisonDiff.added.length === 0 ? (
-                  <div className="text-[var(--text-dim)]">Sin alertas nuevas.</div>
+                  <div className="text-[var(--text-dim)]">{t("vis.tkNoAdd")}</div>
                 ) : (
                   comparisonDiff.added.map((x, i) => (
                     <div key={i} className="text-[var(--warn)] truncate">⚠ {x}</div>
@@ -1497,9 +1521,7 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
           <SkeletonPanel rows={4} />
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-[12.5px] text-[var(--text-dim)] rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-            {tickets.length === 0
-              ? 'Aún no tienes tickets guardados. Pulsa "Guardar" en la barra superior para crear el primero.'
-              : "No hay reportes que coincidan con el filtro aplicado."}
+            {tickets.length === 0 ? t("vis.tkEmptyNo") : t("vis.tkEmptyFl")}
           </div>
         ) : (
           <div className="space-y-3.5 max-h-[430px] overflow-y-auto pr-1">
@@ -1568,7 +1590,7 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         <Button size="xs" variant={isCmp ? "accent" : "surface"} onClick={() => toggleCompare(t)}>
-                          <Scale className="w-3 h-3" /> {isCmp ? "✓ Sel." : "Comparar"}
+                          <Scale className="w-3 h-3" /> {isCmp ? "✓" : t("tickets.compare")}
                         </Button>
                         <Button size="xs" variant="surface" onClick={() => onOpenTwin3D(tid)}>
                           <Box className="w-3 h-3" /> 3D
@@ -1614,7 +1636,7 @@ export function TicketsView({ onOpenTwin3D, pushToast }) {
 
       {alerts.length > 0 && (
         <Card>
-          <SectionHeading title="Alertas de seguridad (Honeytoken)" badge={<Badge tone="warn">{alerts.length}</Badge>} />
+          <SectionHeading title={t("vis.tkHoney")} badge={<Badge tone="warn">{alerts.length}</Badge>} />
           <div className="space-y-1.5 max-h-[140px] overflow-y-auto text-[11.5px] font-mono-tabular text-[var(--text-sec)]">
             {alerts.map((a, i) => (
               <div key={i} className="flex items-center gap-2 p-2 rounded bg-[var(--warn-soft)] border border-[var(--warn)]/25">
@@ -1769,30 +1791,39 @@ export function AccountStoreView({
     <Card className="space-y-4">
       <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
         <div className="flex items-center gap-2.5">
-          <h2 className="text-[15px] font-bold">Mi Cuenta, Tienda y Seguridad</h2>
+          <h2 className="text-[15px] font-bold">{t("acc.title")}</h2>
           <Badge tone="info">DNI {user?.dni || "LOCAL"}</Badge>
           <Badge tone={store.plan_tier === "pro" ? "warn" : "neutral"}>
             PLAN {String(store.plan_tier || "free").toUpperCase()}
           </Badge>
         </div>
-        <Button size="xs" variant="surface" onClick={onOpenLegal}>Política v2.0</Button>
+        <Button size="xs" variant="surface" onClick={onOpenLegal}>{t("common.legal")}</Button>
       </div>
 
       {/* Sub-pestañas */}
       <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-        {tabsList.map((t) => {
-          const on = tab === t;
+        {tabsList.map((tabKey) => {
+          const on = tab === tabKey;
+          const TAB_LABEL_MAP = {
+            "Perfil y Foto": t("acc.tabProfile"),
+            "Configuración General": t("acc.tabGeneral"),
+            "Perfil Vivo y Tienda": t("acc.tabStore"),
+            "Estilo de SO": t("acc.tabOs"),
+            "Equipos Confiables": t("acc.tabDevices"),
+            "Cambiar Contraseña": t("acc.tabPwd"),
+            "Eliminar Cuenta": t("acc.tabDel"),
+          };
           return (
             <button
-              key={t}
-              onClick={() => setTab(t)}
+              key={tabKey}
+              onClick={() => setTab(tabKey)}
               className={`btn-tactile px-3 py-1.5 rounded-lg text-[12px] font-medium cursor-pointer ${
                 on
                   ? "bg-[var(--accent)] text-[#04121a] font-semibold"
                   : "text-[var(--text-sec)] hover:text-[var(--text)] hover:bg-white/[0.05]"
               }`}
             >
-              {t}
+              {TAB_LABEL_MAP[tabKey] || tabKey}
             </button>
           );
         })}
@@ -1886,16 +1917,14 @@ export function AccountStoreView({
           <div className="flex items-start justify-between gap-4">
             <div>
               <div className="text-[11px] font-bold text-[var(--accent)] tracking-wide">
-                IDENTIDAD NATIVA POR SO · PERSONALIZACIÓN DE OTROS SO ({priceLabel})
+                {t("acc.osHead", { price: priceLabel })}
               </div>
               <p className="text-[12px] text-[var(--text-sec)] mt-1">
-                Este ejecutable corre sobre <strong className="text-[var(--text)]">{nativeOs.toUpperCase()}</strong> e incluye gratis su diseño nativo.
-                Previsualiza cualquier estilo antes de decidir y desbloquéalo permanentemente en tu cuenta por{" "}
-                <strong className="text-[var(--warn)]">{priceLabel}</strong> (Mercado Pago / Tarjeta / Yape).
+                {t("acc.osDesc", { os: nativeOs.toUpperCase(), price: priceLabel })}
               </p>
             </div>
             <Button size="xs" variant="surface" onClick={refreshStore} disabled={loadingStore}>
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingStore ? "animate-spin" : ""}`} /> Actualizar compras
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingStore ? "animate-spin" : ""}`} /> {t("acc.updPurchases")}
             </Button>
           </div>
 
@@ -1920,10 +1949,10 @@ export function AccountStoreView({
                       <button
                         type="button"
                         onClick={() => setOsModalPreview({ key, itemId, title, desc, unlocked, isActive })}
-                        title="Ampliar vista previa"
+                        title={t("acc.expandPrev")}
                         className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/70 hover:bg-black/90 border border-white/15 text-[10px] font-semibold text-white flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                       >
-                        <Maximize2 className="w-3 h-3" /> Ampliar
+                        <Maximize2 className="w-3 h-3" /> {t("acc.expandPrev")}
                       </button>
                     </div>
 
@@ -1934,9 +1963,9 @@ export function AccountStoreView({
                           {title.split("·")[0].trim()}
                         </span>
                         {isNative ? (
-                          <Badge tone="ok">NATIVO · GRATIS</Badge>
+                          <Badge tone="ok">{t("acc.nativeFree")}</Badge>
                         ) : unlocked ? (
-                          <Badge tone="info">COMPRADO</Badge>
+                          <Badge tone="info">{t("acc.purchased")}</Badge>
                         ) : (
                           <Badge tone="warn">{priceLabel}</Badge>
                         )}
@@ -1956,26 +1985,26 @@ export function AccountStoreView({
                             onPreviewOsTheme(null);
                           } else {
                             onPreviewOsTheme(key);
-                            pushToast(`Probando ${title} en vivo durante 15 s (vista previa temporal).`, "info");
+                            pushToast(t("header.previewText", { name: title }), "info");
                           }
                         }}
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        {isPreviewing ? `Salir de vista previa (${previewTheme.secondsLeft}s)` : "Probar 15 s en vivo"}
+                        {isPreviewing ? t("acc.exitTry", { sec: previewTheme.secondsLeft }) : t("acc.try15s")}
                       </Button>
                     )}
 
                     {isActive ? (
                       <div className="w-full py-1.5 rounded-lg bg-[var(--ok-soft)] border border-[var(--ok)]/35 text-center text-[11.5px] font-bold text-[var(--ok)]">
-                        ✓ ESTILO ACTIVO
+                        ✓ {t("acc.activeStyle")}
                       </div>
                     ) : unlocked ? (
                       <Button variant="primary" size="sm" className="w-full" onClick={() => applyOsTheme(key)}>
-                        <Check className="w-3.5 h-3.5" /> Aplicar estilo
+                        <Check className="w-3.5 h-3.5" /> {t("acc.applyStyle")}
                       </Button>
                     ) : (
                       <Button variant="warn" size="sm" className="w-full" onClick={() => buyItem(itemId, title)}>
-                        <Lock className="w-3.5 h-3.5" /> Comprar {priceLabel}
+                        <Lock className="w-3.5 h-3.5" /> {t("header.buy", { price: priceLabel })}
                       </Button>
                     )}
                   </div>
@@ -1987,8 +2016,8 @@ export function AccountStoreView({
           {/* Modal ampliado de vista previa de estilo de SO */}
           <Modal
             open={Boolean(osModalPreview)}
-            title={osModalPreview ? `Vista previa · ${osModalPreview.title}` : ""}
-            badge={osModalPreview && <Badge tone={osModalPreview.unlocked ? "ok" : "warn"}>{osModalPreview.unlocked ? "DESBLOQUEADO" : priceLabel}</Badge>}
+            title={osModalPreview ? osModalPreview.title : ""}
+            badge={osModalPreview && <Badge tone={osModalPreview.unlocked ? "ok" : "warn"}>{osModalPreview.unlocked ? t("acc.unlockedB") : priceLabel}</Badge>}
             onClose={() => setOsModalPreview(null)}
             maxWidth="max-w-2xl"
           >
@@ -2006,7 +2035,7 @@ export function AccountStoreView({
                         setOsModalPreview(null);
                       }}
                     >
-                      <Eye className="w-3.5 h-3.5" /> Probar 15 s en toda la app
+                      <Eye className="w-3.5 h-3.5" /> {t("acc.try15s")}
                     </Button>
                   )}
                   {!osModalPreview.unlocked ? (
@@ -2018,7 +2047,7 @@ export function AccountStoreView({
                         setOsModalPreview(null);
                       }}
                     >
-                      <CreditCard className="w-3.5 h-3.5" /> Comprar {priceLabel}
+                      <CreditCard className="w-3.5 h-3.5" /> {t("header.buy", { price: priceLabel })}
                     </Button>
                   ) : !osModalPreview.isActive ? (
                     <Button
@@ -2029,7 +2058,7 @@ export function AccountStoreView({
                         setOsModalPreview(null);
                       }}
                     >
-                      <Check className="w-3.5 h-3.5" /> Aplicar ahora
+                      <Check className="w-3.5 h-3.5" /> {t("acc.applyStyle")}
                     </Button>
                   ) : null}
                 </div>
@@ -2070,19 +2099,19 @@ export function AccountStoreView({
 
           <div className="col-span-5 p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-3">
             <div className="text-[12px] font-bold uppercase tracking-wider text-[var(--accent)]">
-              Resumen de Identidad
+              {t("acc.idSummary")}
             </div>
             <div className="divide-y divide-[var(--border)]/50">
-              <DataRow label="Operador" value={user?.nickname || "Operador"} />
+              <DataRow label={t("acc.operator")} value={user?.nickname || t("acc.operator")} />
               <DataRow label="DNI" value={user?.dni || "LOCAL"} />
-              <DataRow label="Correo" value={user?.correo || "N/D"} />
-              <DataRow label="Plan activo" value={store.plan_tier === "pro" ? "Especialista" : "Estándar"} badge={<Badge tone={store.plan_tier === "pro" ? "warn" : "info"}>{store.plan_tier === "pro" ? "PRO" : "FREE"}</Badge>} />
-              <DataRow label="Equipos vinculados" value={`${devices.length} dispositivo(s)`} />
-              <DataRow label="Cosméticos" value={`${ownedSet.size} desbloqueado(s)`} />
+              <DataRow label={t("acc.email")} value={user?.correo || "N/D"} />
+              <DataRow label={t("acc.plan")} value={store.plan_tier === "pro" ? t("acc.planPro") : t("acc.planStd")} badge={<Badge tone={store.plan_tier === "pro" ? "warn" : "info"}>{store.plan_tier === "pro" ? "PRO" : "FREE"}</Badge>} />
+              <DataRow label={t("acc.linkedDev")} value={String(devices.length)} />
+              <DataRow label={t("acc.cosmetics")} value={t("acc.unlockedN", { n: ownedSet.size })} />
             </div>
             <div className="pt-2 flex gap-2">
               <Button size="sm" variant="accent" className="flex-1" onClick={() => setTab("Perfil Vivo y Tienda")}>
-                <Sparkles className="w-3.5 h-3.5" /> Personalizar y Tienda
+                <Sparkles className="w-3.5 h-3.5" /> {t("acc.custStore")}
               </Button>
             </div>
           </div>
@@ -2104,27 +2133,27 @@ export function AccountStoreView({
 
             <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2.5">
               <div className="font-semibold text-[12.5px] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" /> Editar perfil vivo
+                <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" /> {t("acc.editLive")}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10.5px] text-[var(--text-dim)] mb-1">Alias / Nickname</label>
+                  <label className="block text-[10.5px] text-[var(--text-dim)] mb-1">{t("acc.aliasLbl")}</label>
                   <input value={nick} onChange={(e) => setNick(e.target.value)} className="w-full h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12px]" />
                 </div>
                 <div>
-                  <label className="block text-[10.5px] text-[var(--text-dim)] mb-1">Estado</label>
+                  <label className="block text-[10.5px] text-[var(--text-dim)] mb-1">{t("acc.statusLbl")}</label>
                   <select value={opStatus} onChange={(e) => setOpStatus(e.target.value)} className="w-full h-8 px-2 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12px]">
-                    <option value="online">En línea</option>
-                    <option value="available">Disponible</option>
-                    <option value="diagnosing">En diagnóstico</option>
-                    <option value="lab">En laboratorio</option>
-                    <option value="busy">Ocupado</option>
+                    <option value="online">{t("acc.stOnline")}</option>
+                    <option value="available">{t("common.online")}</option>
+                    <option value="diagnosing">{t("acc.stDiag")}</option>
+                    <option value="lab">Lab</option>
+                    <option value="busy">Busy</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label className="block text-[10.5px] text-[var(--text-dim)] mb-1">Bio técnica</label>
-                <input value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Describe tu especialidad técnica…" className="w-full h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12px]" />
+                <label className="block text-[10.5px] text-[var(--text-dim)] mb-1">{t("acc.bioLbl")}</label>
+                <input value={bio} onChange={(e) => setBio(e.target.value)} placeholder={t("acc.bioPh")} className="w-full h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12px]" />
               </div>
               <label className="flex items-center gap-2 text-[11.5px] text-[var(--text-sec)] cursor-pointer">
                 <input
@@ -2133,13 +2162,13 @@ export function AccountStoreView({
                   onChange={(e) => setPubEnabled(e.target.checked)}
                   className="accent-[var(--accent)]"
                 />
-                <span>Habilitar Perfil Público</span>
+                <span>{t("acc.enablePub")}</span>
               </label>
               {pubEnabled && (
                 <input
                   value={pubSlug}
                   onChange={(e) => setPubSlug(e.target.value)}
-                  placeholder="slug-publico (ej. operador-pro)"
+                  placeholder="slug-publico"
                   className="w-full h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12px] font-mono-tabular"
                 />
               )}
@@ -2152,24 +2181,24 @@ export function AccountStoreView({
                   public_slug: pubSlug.trim() || undefined,
                 };
                 const r = await callApi("account_update_living_profile", payload);
-                if (r?.ok) { onUserChange(payload); pushToast("Perfil vivo guardado.", "ok"); }
-                else pushToast(r?.error || "Error guardando perfil.", "err");
+                if (r?.ok) { onUserChange(payload); pushToast(t("common.save") + " ✔", "ok"); }
+                else pushToast(r?.error || t("win.sendErr"), "err");
               }}>
-                Guardar perfil vivo
+                {t("acc.saveLive")}
               </Button>
 
               <div className="pt-2.5 border-t border-[var(--border)] space-y-1.5">
                 <div className="text-[10.5px] font-semibold text-[var(--text-dim)] flex items-center gap-1">
-                  <Gift className="w-3.5 h-3.5" /> Canjear código promocional / voucher
+                  <Gift className="w-3.5 h-3.5" /> {t("acc.voucherT")}
                 </div>
                 <div className="flex gap-2">
                   <input value={voucher} onChange={(e) => setVoucher(e.target.value)} placeholder="IND-XXXX-XXXX" className="flex-1 h-8 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12px] font-mono-tabular" />
                   <Button size="xs" variant="accent" onClick={async () => {
                     const r = await callApi("account_redeem_voucher", voucher);
-                    if (r?.ok) { setVoucher(""); refreshStore(); pushToast("Voucher canjeado con éxito.", "ok"); }
-                    else pushToast(r?.error || "Código inválido.", "err");
+                    if (r?.ok) { setVoucher(""); refreshStore(); pushToast("✔", "ok"); }
+                    else pushToast(r?.error || t("win.sendErr"), "err");
                   }}>
-                    Canjear
+                    {t("acc.redeemBtn")}
                   </Button>
                 </div>
               </div>
@@ -2179,25 +2208,25 @@ export function AccountStoreView({
           <div className="col-span-7 p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
-                <div className="font-semibold text-[13.5px]">Catálogo Tienda PRO ({(store.catalog || []).length} ítems)</div>
+                <div className="font-semibold text-[13.5px]">{t("acc.storeTitle", { count: (store.catalog || []).length })}</div>
                 <div className="text-[11px] text-[var(--text-dim)]">
-                  Pulsa "Probar" en cualquier accesorio para previsualizarlo al instante en tu tarjeta de perfil.
+                  {t("acc.storeSub")}
                 </div>
               </div>
               <Button size="xs" variant="surface" onClick={refreshStore}>
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingStore ? "animate-spin" : ""}`} /> Actualizar
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingStore ? "animate-spin" : ""}`} /> {t("common.refresh")}
               </Button>
             </div>
 
             {/* Filtros por categoría de cosmético */}
             <div className="flex flex-wrap gap-1.5">
               {[
-                ["all", "Todos"],
-                ["frame", "Marcos Avatar"],
-                ["overlay", "Portadas"],
-                ["theme", "Temas y SO"],
-                ["badge", "Insignias"],
-                ["pro_pass", "Plan PRO"],
+                ["all", t("acc.catAll")],
+                ["frame", t("acc.catFrames")],
+                ["overlay", t("acc.catOverlays")],
+                ["theme", t("acc.catThemes")],
+                ["badge", t("acc.catBadges")],
+                ["pro_pass", "PRO"],
               ].map(([catId, lbl]) => (
                 <button
                   key={catId}
@@ -2283,15 +2312,15 @@ export function AccountStoreView({
                             }
                           }}
                         >
-                          <Eye className="w-3 h-3" /> {isPreviewing ? "Viendo" : "Probar"}
+                          <Eye className="w-3 h-3" /> {isPreviewing ? t("acc.untryBtn") : t("acc.tryBtn")}
                         </Button>
 
                         {isEquipped ? (
-                          <Badge tone="ok">ACTIVO</Badge>
+                          <Badge tone="ok">{t("win.active")}</Badge>
                         ) : isOwned ? (
                           isOsPack ? (
                             <Button size="xs" variant="primary" onClick={() => applyOsTheme(osKey)}>
-                              Aplicar
+                              {t("win.apply")}
                             </Button>
                           ) : ["frame", "overlay", "theme", "badge"].includes(cat) ? (
                             <Button
@@ -2303,16 +2332,16 @@ export function AccountStoreView({
                                 if (r?.ok) {
                                   onUserChange({ [field]: iid });
                                   setPreviewCosmetic(null);
-                                  pushToast(`Equipado: ${it.nombre || it.name || iid}`, "ok");
+                                  pushToast(`${it.nombre || it.name || iid} ✔`, "ok");
                                 } else {
-                                  pushToast(r?.error || "No se pudo equipar.", "err");
+                                  pushToast(r?.error || t("win.sendErr"), "err");
                                 }
                               }}
                             >
-                              Equipar
+                              {t("win.apply")}
                             </Button>
                           ) : (
-                            <Badge tone="ok">DESBLOQUEADO</Badge>
+                            <Badge tone="ok">{t("acc.unlockedB")}</Badge>
                           )
                         ) : (
                           <Button size="xs" variant="warn" onClick={() => buyItem(iid, it.nombre || it.name || iid)}>
@@ -2332,20 +2361,20 @@ export function AccountStoreView({
       {tab === "Equipos Confiables" && (
         <div className="space-y-2.5">
           <div className="flex justify-between items-center">
-            <span className="text-[12.5px] text-[var(--text-sec)]">Dispositivos con sesión autorizada vinculados a tu DNI.</span>
+            <span className="text-[12.5px] text-[var(--text-sec)]">{t("acc.devDesc")}</span>
             <Button size="xs" variant="surface" onClick={refreshDevices}>
-              <RefreshCw className="w-3.5 h-3.5" /> Actualizar
+              <RefreshCw className="w-3.5 h-3.5" /> {t("common.refresh")}
             </Button>
           </div>
           {devices.length === 0 ? (
             <div className="p-6 text-center text-[12px] text-[var(--text-dim)] rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-              Sin equipos adicionales registrados.
+              {t("acc.noDev")}
             </div>
           ) : (
             devices.map((d, idx) => {
               const plat = String(d.plataforma || "desktop").toLowerCase();
               const usoRaw = String(d.ultimo_uso || d.last_seen_at || d.updated_at || "");
-              const usoFmt = usoRaw.length >= 16 ? usoRaw.slice(0, 16).replace("T", " ") : usoRaw || "Reciente";
+              const usoFmt = usoRaw.length >= 16 ? usoRaw.slice(0, 16).replace("T", " ") : usoRaw || "—";
               const esActual = Boolean(d.is_current);
               const sesAct = Boolean(d.sesion_activa);
               return (
@@ -2356,12 +2385,12 @@ export function AccountStoreView({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-[12.5px]">{d.device_label || d.label || "Equipo"}</span>
-                      {esActual && <Badge tone="ok">ESTE EQUIPO</Badge>}
-                      {!esActual && sesAct && <Badge tone="info">SESIÓN ACTIVA</Badge>}
+                      <span className="font-semibold text-[12.5px]">{d.device_label || d.label || t("nav.scanner")}</span>
+                      {esActual && <Badge tone="ok">{t("acc.thisDev")}</Badge>}
+                      {!esActual && sesAct && <Badge tone="info">{t("acc.actSess")}</Badge>}
                     </div>
                     <div className="text-[11px] text-[var(--text-dim)] font-mono-tabular mt-0.5">
-                      Plataforma: {plat.toUpperCase()} · Último acceso (UTC): {usoFmt}
+                      {plat.toUpperCase()} · UTC: {usoFmt}
                     </div>
                   </div>
                   <Button
@@ -2371,18 +2400,18 @@ export function AccountStoreView({
                       const r = await callApi("account_revoke_device", d.id || d.device_id);
                       if (r?.ok) {
                         if (r.revoked_current) {
-                          pushToast("Se revocó este equipo. Deberás verificar con OTP al volver a ingresar.", "warn");
+                          pushToast(t("auth.logoutMsg"), "warn");
                           onLoggedOut();
                           return;
                         }
                         refreshDevices();
-                        pushToast("Dispositivo revocado.", "ok");
+                        pushToast("✔", "ok");
                       } else {
-                        pushToast(r?.error || "Error", "err");
+                        pushToast(r?.error || t("win.sendErr"), "err");
                       }
                     }}
                   >
-                    Quitar acceso
+                    {t("acc.rmAccess")}
                   </Button>
                 </div>
               );
@@ -2394,33 +2423,33 @@ export function AccountStoreView({
       {/* TAB: CAMBIAR CONTRASEÑA */}
       {tab === "Cambiar Contraseña" && (
         <div className="max-w-md space-y-3">
-          <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} placeholder="Contraseña actual" className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
-          <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder="Nueva contraseña (mín. 8 caracteres)" className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
-          <input type="password" value={repPw} onChange={(e) => setRepPw(e.target.value)} placeholder="Confirmar nueva contraseña" className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
+          <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} placeholder={t("auth.pwdLabel")} className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
+          <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder={t("auth.pwdMinLabel")} className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
+          <input type="password" value={repPw} onChange={(e) => setRepPw(e.target.value)} placeholder={t("auth.repPwdLabel")} className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
           <Button size="sm" variant="accent" onClick={async () => {
             if (newPw.length < 8) {
-              pushToast("La nueva contraseña debe tener al menos 8 caracteres.", "warn");
+              pushToast(t("auth.errPwdLen"), "warn");
               return;
             }
             if (newPw !== repPw) {
-              pushToast("Las contraseñas nuevas no coinciden.", "warn");
+              pushToast(t("auth.errPwdMismatch"), "warn");
               return;
             }
             const r = await callApi("account_change_password_init", curPw, newPw);
-            if (r?.challenge_id) { setPwChallenge(r.challenge_id); pushToast("Código OTP enviado a tu correo.", "info"); }
-            else pushToast(r?.error || "No se pudo iniciar cambio.", "err");
+            if (r?.challenge_id) { setPwChallenge(r.challenge_id); pushToast(t("auth.otpSentTo", { email: user?.correo || "" }), "info"); }
+            else pushToast(r?.error || t("win.sendErr"), "err");
           }}>
-            Paso 1: Solicitar código OTP
+            {t("acc.pwdStep1")}
           </Button>
           {pwChallenge && (
             <div className="flex gap-2 pt-2">
-              <input value={pwCode} onChange={(e) => setPwCode(e.target.value)} placeholder="Código OTP 6 dígitos" className="flex-1 h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] font-mono-tabular" />
+              <input value={pwCode} onChange={(e) => setPwCode(e.target.value)} placeholder={t("auth.otpCodeLabel")} className="flex-1 h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] font-mono-tabular" />
               <Button size="sm" variant="primary" onClick={async () => {
                 const r = await callApi("account_change_password_verify", pwChallenge, pwCode);
-                if (r?.ok) { setPwChallenge(""); setCurPw(""); setNewPw(""); setRepPw(""); setPwCode(""); pushToast("Contraseña cambiada con éxito.", "ok"); }
-                else pushToast(r?.error || "Código inválido.", "err");
+                if (r?.ok) { setPwChallenge(""); setCurPw(""); setNewPw(""); setRepPw(""); setPwCode(""); pushToast("✔", "ok"); }
+                else pushToast(r?.error || t("auth.errOtpBad"), "err");
               }}>
-                Confirmar
+                {t("acc.pwdConfirm")}
               </Button>
             </div>
           )}
@@ -2431,26 +2460,26 @@ export function AccountStoreView({
       {tab === "Eliminar Cuenta" && (
         <div className="max-w-md space-y-3">
           <div className="p-3 rounded-lg bg-[var(--err-soft)] border border-[var(--err)]/30 text-[12px] text-[#fca5a5]">
-            Derecho ARCO de supresión: esta acción borra permanentemente tu cuenta, tickets y cosméticos. Escribe <strong>ELIMINAR</strong> para confirmar.
+            {t("acc.delWarn")}
           </div>
-          <input type="password" value={delPw} onChange={(e) => setDelPw(e.target.value)} placeholder="Contraseña actual" className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
-          <input value={delConfirm} onChange={(e) => setDelConfirm(e.target.value)} placeholder="Escribe ELIMINAR" className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
+          <input type="password" value={delPw} onChange={(e) => setDelPw(e.target.value)} placeholder={t("auth.pwdLabel")} className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
+          <input value={delConfirm} onChange={(e) => setDelConfirm(e.target.value)} placeholder={t("acc.delPh")} className="w-full h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]" />
           <Button size="sm" variant="danger" onClick={async () => {
             const r = await callApi("account_delete_init", delPw, delConfirm);
-            if (r?.challenge_id) { setDelChallenge(r.challenge_id); pushToast("Código OTP de supresión enviado a tu correo.", "warn"); }
-            else pushToast(r?.error || "No se pudo iniciar la eliminación.", "err");
+            if (r?.challenge_id) { setDelChallenge(r.challenge_id); pushToast(t("auth.otpSentTo", { email: user?.correo || "" }), "warn"); }
+            else pushToast(r?.error || t("win.sendErr"), "err");
           }}>
-            Paso 1: Solicitar OTP de eliminación
+            {t("acc.delStep1")}
           </Button>
           {delChallenge && (
             <div className="flex gap-2 pt-2">
-              <input value={delCode} onChange={(e) => setDelCode(e.target.value)} placeholder="Código OTP 6 dígitos" className="flex-1 h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] font-mono-tabular" />
+              <input value={delCode} onChange={(e) => setDelCode(e.target.value)} placeholder={t("auth.otpCodeLabel")} className="flex-1 h-9 px-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] font-mono-tabular" />
               <Button size="sm" variant="danger" onClick={async () => {
                 const r = await callApi("account_delete_verify", delChallenge, delCode);
-                if (r?.ok) { pushToast("Cuenta eliminada.", "info"); onLoggedOut(); }
-                else pushToast(r?.error || "Código inválido.", "err");
+                if (r?.ok) { pushToast(t("auth.logoutMsg"), "info"); onLoggedOut(); }
+                else pushToast(r?.error || t("auth.errOtpBad"), "err");
               }}>
-                Eliminar definitivamente
+                {t("acc.delConfirm")}
               </Button>
             </div>
           )}

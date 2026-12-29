@@ -378,13 +378,13 @@ export default function App() {
 
   async function handleSaveScan() {
     const r = await callApi("save_manual_scan_ticket");
-    if (r?.ok) pushToast(`Ticket guardado en tu historial privado: ${r.ticket_id}`, "ok");
-    else pushToast(r?.error || "No se pudo guardar el ticket.", "warn");
+    if (r?.ok) pushToast(t("win.ticketSaved", { id: r.ticket_id }), "ok");
+    else pushToast(r?.error || t("win.ticketSaveErr"), "warn");
   }
 
   async function handleRescan() {
     setHwState((prev) => (prev ? { ...prev, scanning: true, deep_ready: false } : prev));
-    pushToast("Re-escaneando sensores de hardware en segundo plano…", "info");
+    pushToast(t("win.rescanning"), "info");
     await callApi("start_hardware_deep_scan");
   }
 
@@ -478,12 +478,12 @@ export default function App() {
         />
         <Modal
           open={legalOpen}
-          title="Política de Privacidad y Términos"
+          title={t("auth.legalTitle")}
           badge={<Badge tone="info">{boot?.legal_version || "v2.0"}</Badge>}
           onClose={() => setLegalOpen(false)}
         >
           <pre className="font-mono-tabular text-[12px] text-[var(--text-sec)] whitespace-pre-wrap leading-relaxed">
-            {boot?.legal_text || "Cargando marco legal…"}
+            {boot?.legal_text || t("win.legalLoading")}
           </pre>
         </Modal>
         <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((x) => x.id !== id))} />
@@ -520,9 +520,9 @@ export default function App() {
         >
           {effectiveTheme === "macos" && (
             <div className="flex items-center gap-2 mb-2.5 no-drag">
-              <button onClick={() => callApi("window_close")} className="w-3 h-3 rounded-full bg-[#ff5f56] hover:brightness-110 cursor-pointer" title="Cerrar" />
-              <button onClick={() => callApi("window_minimize")} className="w-3 h-3 rounded-full bg-[#ffbd2e] hover:brightness-110 cursor-pointer" title="Minimizar" />
-              <button onClick={() => callApi("window_toggle_maximize")} className="w-3 h-3 rounded-full bg-[#27c93f] hover:brightness-110 cursor-pointer" title="Maximizar" />
+              <button onClick={() => callApi("window_close")} className="w-3 h-3 rounded-full bg-[#ff5f56] hover:brightness-110 cursor-pointer" title={t("header.closeWindow")} />
+              <button onClick={() => callApi("window_minimize")} className="w-3 h-3 rounded-full bg-[#ffbd2e] hover:brightness-110 cursor-pointer" title={t("header.minimize")} />
+              <button onClick={() => callApi("window_toggle_maximize")} className="w-3 h-3 rounded-full bg-[#27c93f] hover:brightness-110 cursor-pointer" title={t("header.maximize")} />
               <span className="text-[11.5px] text-[var(--text-dim)] ml-1">Instruments</span>
             </div>
           )}
@@ -663,7 +663,7 @@ export default function App() {
             {/* Avatar cuenta */}
             <button
               onClick={() => { setAccountTab("Perfil y Foto"); setView("cuenta"); }}
-              title="Mi Cuenta y Tienda"
+              title={t("nav.account")}
               className="btn-tactile ml-1 w-8 h-8 rounded-full overflow-hidden bg-[var(--card-alt)] border border-[var(--border-strong)] flex items-center justify-center text-[11.5px] font-bold text-[var(--accent)] cursor-pointer"
             >
               {user.avatar_data ? (
@@ -675,13 +675,13 @@ export default function App() {
 
             {effectiveTheme !== "macos" && (
               <div className="flex items-center gap-0.5 pl-2 ml-1 border-l border-[var(--border)]">
-                <button onClick={() => callApi("window_minimize")} className="w-7 h-7 rounded hover:bg-white/10 flex items-center justify-center text-[var(--text-sec)] hover:text-white cursor-pointer" title="Minimizar">
+                <button onClick={() => callApi("window_minimize")} className="w-7 h-7 rounded hover:bg-white/10 flex items-center justify-center text-[var(--text-sec)] hover:text-white cursor-pointer" title={t("header.minimize")}>
                   <Minus className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => callApi("window_toggle_maximize")} className="w-7 h-7 rounded hover:bg-white/10 flex items-center justify-center text-[var(--text-sec)] hover:text-white cursor-pointer" title="Maximizar">
+                <button onClick={() => callApi("window_toggle_maximize")} className="w-7 h-7 rounded hover:bg-white/10 flex items-center justify-center text-[var(--text-sec)] hover:text-white cursor-pointer" title={t("header.maximize")}>
                   <Square className="w-3 h-3" />
                 </button>
-                <button onClick={() => callApi("window_close")} className="w-7 h-7 rounded hover:bg-red-500/80 flex items-center justify-center text-[var(--text-sec)] hover:text-white cursor-pointer" title="Cerrar">
+                <button onClick={() => callApi("window_close")} className="w-7 h-7 rounded hover:bg-red-500/80 flex items-center justify-center text-[var(--text-sec)] hover:text-white cursor-pointer" title={t("header.closeWindow")}>
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -711,7 +711,7 @@ export default function App() {
                   const iid = `os_theme_${previewTheme.osKey}`;
                   const r = await callApi("account_buy_item", iid);
                   pushToast(
-                    r?.ok ? "Checkout Mercado Pago abierto (S/ 10.00)." : r?.error || "No se pudo abrir el pago.",
+                    r?.ok ? t("win.checkoutOk", { price: boot?.os_price_label || "S/ 10.00" }) : r?.error || t("win.checkoutErr"),
                     r?.ok ? "ok" : "err"
                   );
                 }}
@@ -903,9 +903,9 @@ export default function App() {
                 if (r?.ok) {
                   setIdeaText("");
                   setIdeasOpen(false);
-                  pushToast("Sugerencia enviada correctamente. ¡Gracias!", "ok");
+                  pushToast(t("win.sendOk"), "ok");
                 } else {
-                  pushToast(r?.error || "No se pudo enviar.", "err");
+                  pushToast(r?.error || t("win.sendErr"), "err");
                 }
               }}
             >
@@ -920,7 +920,7 @@ export default function App() {
         title={t("express.modalTitle")}
         badge={
           <Badge tone={expressRes?.nivel_global === "err" ? "err" : expressRes?.nivel_global === "warn" ? "warn" : "ok"}>
-            {expressRes?.nivel_global === "err" ? "CRÍTICO" : expressRes?.nivel_global === "warn" ? "PREVENTIVO" : "ÓPTIMO"}
+            {expressRes?.nivel_global === "err" ? t("common.critical") : expressRes?.nivel_global === "warn" ? t("win.preventive") : t("common.ok")}
           </Badge>
         }
         onClose={() => setExpressRes(null)}
@@ -940,23 +940,23 @@ export default function App() {
                       : "var(--ok)",
                 }}
               >
-                {expressRes.veredicto || expressRes.resumen || "Evaluación automática completada"}
+                {expressRes.veredicto || expressRes.resumen || t("win.evalDone")}
               </div>
               <div className="text-[12px] text-[var(--text-sec)]">
                 {(expressRes.sintomas_nombres || []).length > 0
-                  ? `Síntomas auto-detectados (${expressRes.sintomas_nombres.length}): ${expressRes.sintomas_nombres.slice(0, 4).join(" · ")}`
-                  : "Ningún síntoma de falla hardware/SO activado en los sensores."}
+                  ? t("win.detectedSymptoms", { count: expressRes.sintomas_nombres.length, list: expressRes.sintomas_nombres.slice(0, 4).join(" · ") })
+                  : t("win.noSymptoms")}
               </div>
             </div>
 
             {/* 1. Top-3 Causas Probables */}
             <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
-                1. Top-3 Causas Probables (Correlación Ponderada)
+                {t("express.topCauses")}
               </div>
               {(expressRes.ranking_causas || []).length === 0 ? (
                 <div className="text-[12px] text-[var(--ok)]">
-                  No hay causas de falla activas. El equipo opera en parámetros nominales.
+                  {t("win.noActiveCauses")}
                 </div>
               ) : (
                 (expressRes.ranking_causas || []).map((r, idx) => (
@@ -977,11 +977,11 @@ export default function App() {
             {/* 2. Evidencia Objetiva Trazable */}
             <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--warn)]">
-                2. Evidencia Objetiva que Disparó Cada Regla
+                {t("express.evidence")}
               </div>
               {(expressRes.evidencias_trazables || []).length === 0 ? (
                 <div className="text-[12px] text-[var(--text-sec)]">
-                  ✔ Sin alertas en S.M.A.R.T., visor de eventos, drivers PnP, RAM ni arranque.
+                  ✔ {t("win.noTraceAlerts")}
                 </div>
               ) : (
                 (expressRes.evidencias_trazables || []).slice(0, 8).map((tr, i) => (
@@ -999,7 +999,7 @@ export default function App() {
             {(expressRes.acciones_sugeridas || []).length > 0 && (
               <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ok)]">
-                  3. Acciones Preventivas Recomendadas
+                  {t("express.recommendations")}
                 </div>
                 {(expressRes.acciones_sugeridas || []).map((a, i) => (
                   <div key={i} className="text-[12px] text-[var(--text-sec)]">
@@ -1022,7 +1022,7 @@ export default function App() {
                     setView("multisintoma");
                   }}
                 >
-                  <ListChecks className="w-3.5 h-3.5" /> Abrir en Matriz Multisíntoma
+                  <ListChecks className="w-3.5 h-3.5" /> {t("express.openMatrix")}
                 </Button>
                 <Button
                   size="sm"
@@ -1030,16 +1030,16 @@ export default function App() {
                   onClick={async () => {
                     const out = await callApi("restore_create");
                     pushToast(
-                      out?.ok ? "Consola UAC abierta para crear Punto de Restauración." : out?.error || "No se pudo crear el punto.",
+                      out?.ok ? t("win.restoreToastOk") : out?.error || t("win.restoreToastErr"),
                       out?.ok ? "ok" : "err"
                     );
                   }}
                 >
-                  <Shield className="w-3.5 h-3.5" /> Crear Punto Restauración
+                  <Shield className="w-3.5 h-3.5" /> {t("express.createRestore")}
                 </Button>
               </div>
               <Button size="sm" variant="surface" onClick={() => setExpressRes(null)}>
-                Cerrar
+                {t("common.close")}
               </Button>
             </div>
           </div>

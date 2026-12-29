@@ -36,6 +36,7 @@ export function TreeDiagView({
   onNavigate,
   pushToast,
 }) {
+  const { t } = useI18n();
   const [ramasFallback, setRamasFallback] = useState([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const ramas = boot?.ramas_arbol?.length ? boot.ramas_arbol : ramasFallback;
@@ -119,16 +120,16 @@ export function TreeDiagView({
       <div className="space-y-5">
         <div className="p-5 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)]">
           <div className="text-[11px] font-semibold text-[var(--warn)] mb-1.5">
-            Pregunta de verificación técnica · Paso #{paso + 1}
+            {t("dg.qStep", { n: paso + 1 })}
           </div>
           <div className="text-[16px] font-semibold text-[var(--text)]">{q}</div>
         </div>
         <div className="flex gap-3">
           <Button variant="primary" size="lg" onClick={onYes}>
-            <Check className="w-4 h-4" /> Sí, se cumple
+            <Check className="w-4 h-4" /> {t("dg.yesMeet")}
           </Button>
           <Button variant="surface" size="lg" onClick={onNo}>
-            <X className="w-4 h-4" /> No se cumple
+            <X className="w-4 h-4" /> {t("win.no")}
           </Button>
         </div>
       </div>
@@ -199,17 +200,17 @@ export function TreeDiagView({
     <div className="space-y-4">
       <Card>
         <SectionHeading
-          title="Asistente inferencial avanzado — Árbol de decisión"
-          subtitle="Encadenamiento hacia adelante (Forward-Chaining) con ticket técnico y gemelo digital."
+          title={t("dg.treeT")}
+          subtitle={t("dg.treeSub")}
           badge={
             <Badge tone={fase === 2 ? "ok" : fase === 1 ? "warn" : "info"}>
-              {fase === 0 ? "Fase 1/3 · Selección de rama" : fase === 1 ? `Fase 2/3 · Rama #${rama + 1}` : "Fase 3/3 · Dictamen"}
+              {fase === 0 ? t("dg.p1") : fase === 1 ? t("dg.p2", { n: rama + 1 }) : t("dg.p3")}
             </Badge>
           }
           right={
             fase > 0 && (
               <Button size="xs" variant="surface" onClick={resetTree}>
-                <RotateCcw className="w-3.5 h-3.5" /> Cambiar rama
+                <RotateCcw className="w-3.5 h-3.5" /> {t("dg.chgBr")}
               </Button>
             )
           }
@@ -247,7 +248,7 @@ export function TreeDiagView({
                     className="w-full"
                     onClick={() => { setRama(r.id); setFase(1); setPaso(0); }}
                   >
-                    Iniciar diagnóstico <ArrowRight className="w-3.5 h-3.5" />
+                    {t("dg.start")} <ArrowRight className="w-3.5 h-3.5" />
                   </Button>
                 </div>
               ))}
@@ -261,36 +262,36 @@ export function TreeDiagView({
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="ok">DIAGNÓSTICO COMPLETADO</Badge>
+                <Badge tone="ok">{t("dg.completed")}</Badge>
                 <Badge tone="err">{verdict.dictamen.categoria}</Badge>
                 <Badge tone="info">{verdict.dictamen.subcategoria}</Badge>
                 <Badge tone={saved ? "ok" : "warn"}>
-                  {saved ? `Guardado: ${verdict.ticket_id}` : `Código #${verdict.dictamen.codigo}`}
+                  {saved ? `${t("mb.scSaved")}: ${verdict.ticket_id}` : `#${verdict.dictamen.codigo}`}
                 </Badge>
               </div>
               <h3 className="text-[16px] font-bold text-[var(--text)]">{verdict.dictamen.descripcion}</h3>
             </div>
 
             <pre className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] font-mono-tabular text-[12px] text-[var(--text-sec)] whitespace-pre-wrap max-h-[260px] overflow-y-auto">
-              {`GUÍA DE SOLUCIÓN PASO A PASO:\n${verdict.dictamen.solucion}\n\n${verdict.ficha_cpuz || ""}`}
+              {`${verdict.dictamen.solucion}\n\n${verdict.ficha_cpuz || ""}`}
             </pre>
 
             <div className="flex flex-wrap gap-2">
               <Button variant="accent" size="md" onClick={() => onOpenTwin3D(verdict.ticket_id)}>
-                <Box className="w-4 h-4" /> Ver Gemelo Digital 3D
+                <Box className="w-4 h-4" /> {t("dg.view3d")}
               </Button>
               <Button variant="warn" size="md" onClick={() => onOpenMap2D(verdict.dictamen.categoria)}>
-                <Map className="w-4 h-4" /> Ver Mapa 2D
+                <Map className="w-4 h-4" /> {t("dg.view2d")}
               </Button>
               <Button variant="primary" size="md" onClick={saveReport}>
-                <Save className="w-4 h-4" /> Guardar Ticket y Reporte
+                <Save className="w-4 h-4" /> {t("dg.saveRep")}
               </Button>
               <Button variant="surface" size="md" onClick={resetTree}>
-                <RotateCcw className="w-4 h-4" /> Nueva consulta
+                <RotateCcw className="w-4 h-4" /> {t("dg.newQ")}
               </Button>
               {Number(verdict.dictamen.codigo) === 603 && (
                 <Button variant="surface" size="md" onClick={() => onNavigate("Inicio & Respaldo")}>
-                  Abrir Gestor de Arranque
+                  {t("dg.openSt")}
                 </Button>
               )}
             </div>
@@ -311,6 +312,7 @@ export function MultisymptomView({
   onOpenMap2D,
   pushToast,
 }) {
+  const { t } = useI18n();
   const [sintomasFallback, setSintomasFallback] = useState([]);
   const sintomas = boot?.sintomas?.length ? boot.sintomas : sintomasFallback;
   const [selected, setSelected] = useState([]);
@@ -374,13 +376,13 @@ export function MultisymptomView({
     <div className="grid grid-cols-12 gap-4">
       <Card className="col-span-5 flex flex-col">
         <SectionHeading
-          title="1. Seleccione síntomas observables"
-          badge={<Badge tone="info">{selected.length} seleccionado(s)</Badge>}
+          title={t("dg.m1T")}
+          badge={<Badge tone="info">{t("dg.mSel", { n: selected.length })}</Badge>}
         />
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filtrar síntomas (ej. pantalla, disco, red)…"
+          placeholder={t("dg.mFlt")}
           className="h-8 px-3 mb-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
         />
         <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-1 flex-1">
@@ -414,19 +416,19 @@ export function MultisymptomView({
             <Play className="w-3.5 h-3.5" /> Calcular probabilidades
           </Button>
           <Button variant="accent" size="sm" onClick={autoDetect}>
-            <Zap className="w-3.5 h-3.5" /> Auto-detectar
+            <Zap className="w-3.5 h-3.5" /> {t("dg.mAuto")}
           </Button>
           <Button variant="surface" size="sm" onClick={() => { setSelected([]); setResults([]); }}>
-            Limpiar
+            {t("win.reset")}
           </Button>
         </div>
       </Card>
 
       <Card className="col-span-7 flex flex-col">
-        <SectionHeading title="2. Ranking bayesiano de causas probables" badge={<Badge tone="ok">{results.length} resultado(s)</Badge>} />
+        <SectionHeading title={t("dg.m2T")} badge={<Badge tone="ok">{t("dg.mRes", { n: results.length })}</Badge>} />
         {results.length === 0 ? (
           <div className="flex-1 flex items-center justify-center p-8 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[12.5px] text-[var(--text-dim)] text-center">
-            Selecciona uno o más síntomas a la izquierda (o pulsa "Auto-detectar") para calcular probabilidades.
+            {t("dg.mEmpty")}
           </div>
         ) : (
           <div className="space-y-3 max-h-[455px] overflow-y-auto pr-1">
@@ -446,16 +448,16 @@ export function MultisymptomView({
                 <div className="flex flex-wrap gap-2 pt-1">
                   {r.codigo && onOpenVerdict && (
                     <Button size="xs" variant={idx === 0 ? "primary" : "accent"} onClick={() => onOpenVerdict(r.codigo)}>
-                      Abrir Dictamen <ArrowRight className="w-3 h-3" />
+                      {t("dg.openV")} <ArrowRight className="w-3 h-3" />
                     </Button>
                   )}
                   {r.rama !== undefined && (
                     <Button size="xs" variant="surface" onClick={() => onStartTreeBranch(r.rama)}>
-                      <GitBranch className="w-3 h-3" /> Abrir rama
+                      <GitBranch className="w-3 h-3" /> {t("dg.openBr")}
                     </Button>
                   )}
                   <Button size="xs" variant="surface" onClick={() => onOpenMap2D(r.categoria || r.causa)}>
-                    <Map className="w-3 h-3" /> Ver en Mapa 2D
+                    <Map className="w-3 h-3" /> {t("dg.view2d")}
                   </Button>
                 </div>
               </div>
@@ -481,6 +483,7 @@ const QUICK_SEARCH_EXAMPLES = [
 ];
 
 export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranch, onNavigate, pushToast }) {
+  const { t } = useI18n();
   const [catFallback, setCatFallback] = useState([]);
   const catalogo = boot?.catalogo_dictamenes?.length ? boot.catalogo_dictamenes : catFallback;
   const [query, setQuery] = useState("");
@@ -515,19 +518,19 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
     <div className="space-y-4">
       <Card>
         <SectionHeading
-          title="Buscador asistido inteligente — Lenguaje natural y catálogo"
-          subtitle="Describe el síntoma o elige un ejemplo rápido para ejecutar el diagnóstico y sus acciones directas."
-          badge={<Badge tone="ok">{catalogo.length} casos cubiertos</Badge>}
+          title={t("dg.sT")}
+          subtitle={t("dg.sSub")}
+          badge={<Badge tone="ok">{t("dg.sCov", { n: catalogo.length })}</Badge>}
         />
         <form onSubmit={runSearch} className="flex gap-2">
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Describe el problema (ej: 'pantalla azul jugando con xmp', 'disco al 100 lento', 'no tengo internet')…"
+            placeholder={t("dg.sPh")}
             className="flex-1 h-9 px-3.5 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
           />
           <Button type="submit" variant="accent" size="md">
-            <Search className="w-4 h-4" /> Buscar causas
+            <Search className="w-4 h-4" /> {t("dg.sBtn")}
           </Button>
           {matches.length > 0 && (
             <Button
@@ -539,14 +542,14 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
                 setMatches([]);
               }}
             >
-              Ver catálogo
+              {t("dg.sCat")}
             </Button>
           )}
         </form>
 
         {/* 8 Chips de ejemplos rápidos — paridad exacta con ui/diagnostico_views.py */}
         <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
-          <span className="text-[11px] text-[var(--text-dim)] mr-1">Ejemplos rápidos:</span>
+          <span className="text-[11px] text-[var(--text-dim)] mr-1">{t("dg.sEx")}</span>
           {QUICK_SEARCH_EXAMPLES.map(([label, qText]) => (
             <button
               key={label}
@@ -565,7 +568,7 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
 
       <div className="grid grid-cols-12 gap-4">
         <Card className="col-span-5">
-          <SectionHeading title={matches.length ? `Coincidencias (${matches.length})` : "Catálogo completo"} />
+          <SectionHeading title={matches.length ? t("dg.sMat", { n: matches.length }) : t("dg.sFull")} />
           <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
             {(matches.length ? matches : catalogo).map((c, idx) => {
               const active = selectedCase?.codigo === c.codigo;
@@ -598,20 +601,20 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
 
         <Card className="col-span-7">
           <SectionHeading
-            title="Resultado del diagnóstico y acciones directas"
-            badge={selectedCase && <Badge tone="ok">Código #{selectedCase.codigo}</Badge>}
+            title={t("dg.sResT")}
+            badge={selectedCase && <Badge tone="ok">#{selectedCase.codigo}</Badge>}
           />
           {!selectedCase ? (
             <div className="p-8 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-center text-[12.5px] text-[var(--text-dim)]">
-              Busca un síntoma, pulsa un ejemplo rápido o selecciona cualquier caso del catálogo para ver su guía y acciones directas.
+              {t("dg.sResE")}
             </div>
           ) : (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2">
                 <Badge tone="err">{selectedCase.categoria}</Badge>
                 <Badge tone="info">{selectedCase.subcategoria}</Badge>
-                {selectedCase.rama_id != null && <Badge tone="neutral">Rama #{selectedCase.rama_id + 1}</Badge>}
-                {selectedCase.respaldo_telemetria && <Badge tone="warn">Respaldado por telemetría</Badge>}
+                {selectedCase.rama_id != null && <Badge tone="neutral">#{selectedCase.rama_id + 1}</Badge>}
+                {selectedCase.respaldo_telemetria && <Badge tone="warn">{t("dg.sTelB")}</Badge>}
               </div>
               <h3 className="text-[15px] font-bold">{selectedCase.descripcion}</h3>
               <pre className="p-3.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] font-mono-tabular text-[12px] text-[var(--text-sec)] whitespace-pre-wrap max-h-[240px] overflow-y-auto">
@@ -619,7 +622,7 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
               </pre>
               <div className="flex flex-wrap gap-2">
                 <Button variant="warn" size="sm" onClick={() => onOpenMap2D(selectedCase.categoria)}>
-                  <Map className="w-3.5 h-3.5" /> Ver Mapa 2D
+                  <Map className="w-3.5 h-3.5" /> {t("dg.view2d")}
                 </Button>
                 {onOpenTwin3D && (
                   <Button
@@ -630,7 +633,7 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
                       onOpenTwin3D(v?.ticket_id || "");
                     }}
                   >
-                    <Box className="w-3.5 h-3.5" /> Gemelo Digital 3D
+                    <Box className="w-3.5 h-3.5" /> {t("nav.twin3d")}
                   </Button>
                 )}
                 <Button
@@ -638,19 +641,19 @@ export function AiSearchView({ boot, onOpenMap2D, onOpenTwin3D, onStartTreeBranc
                   size="sm"
                   onClick={async () => {
                     const r = await callApi("save_verdict_report", selectedCase, true);
-                    pushToast(r?.ok ? `Ticket ${r.ticket_id} guardado y sincronizado.` : r?.error || "Error", r?.ok ? "ok" : "err");
+                    pushToast(r?.ok ? t("win.ticketSaved", { id: r.ticket_id }) : r?.error || t("win.ticketSaveErr"), r?.ok ? "ok" : "err");
                   }}
                 >
-                  <Save className="w-3.5 h-3.5" /> Guardar reporte
+                  <Save className="w-3.5 h-3.5" /> {t("dg.sSave")}
                 </Button>
                 {selectedCase.rama_id != null && onStartTreeBranch && (
                   <Button variant="surface" size="sm" onClick={() => onStartTreeBranch(selectedCase.rama_id)}>
-                    <GitBranch className="w-3.5 h-3.5" /> Árbol (Rama #{selectedCase.rama_id + 1})
+                    <GitBranch className="w-3.5 h-3.5" /> #{selectedCase.rama_id + 1}
                   </Button>
                 )}
                 {Array.isArray(selectedCase.acciones) && selectedCase.acciones.includes("stress_test") && onNavigate && (
                   <Button variant="surface" size="sm" onClick={() => onNavigate("stress")}>
-                    <Activity className="w-3.5 h-3.5" /> Validar con Stress CPU
+                    <Activity className="w-3.5 h-3.5" /> {t("dg.sValSt")}
                   </Button>
                 )}
               </div>
@@ -764,6 +767,7 @@ function GpuWebGLStressCanvas({ active, onStats }) {
 }
 
 function ThermalFreqChart({ freqSeries, tempSeries }) {
+  const { t } = useI18n();
   const W = 420;
   const H = 128;
   const validFreqs = freqSeries.filter((v) => v > 0);
@@ -797,7 +801,7 @@ function ThermalFreqChart({ freqSeries, tempSeries }) {
     <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3">
       <div className="flex items-center justify-between text-[11px] mb-2">
         <span className="font-semibold text-[var(--text)] flex items-center gap-1.5">
-          <Flame className="w-3.5 h-3.5 text-[var(--warn)]" /> Curva Térmica (°C vs GHz)
+          <Flame className="w-3.5 h-3.5 text-[var(--warn)]" /> {t("stress.thermalChart")}
         </span>
         <div className="flex items-center gap-3 font-mono-tabular">
           <span className="text-[var(--warn)]">━ {lastTemp != null ? `${lastTemp.toFixed(0)}°C` : "°C (N/D)"}</span>
@@ -823,7 +827,7 @@ function ThermalFreqChart({ freqSeries, tempSeries }) {
         {hasTemp && tempPath && <path d={tempPath} fill="none" stroke="var(--warn)" strokeWidth="2.3" strokeLinecap="round" />}
         {freqSeries.length < 2 && (
           <text x={W / 2} y={H / 2} textAnchor="middle" fill="var(--text-dim)" fontSize="11" className="font-mono-tabular">
-            Inicia el test para monitorear temperatura y reloj en vivo…
+            {t("dg.stIdle")}
           </text>
         )}
       </svg>
@@ -832,6 +836,7 @@ function ThermalFreqChart({ freqSeries, tempSeries }) {
 }
 
 function StressDualChart({ usoSeries, mopsSeries, tipoCarga }) {
+  const { t } = useI18n();
   const W = 420;
   const H = 128;
   const maxMops = Math.max(10, ...mopsSeries, 1);
@@ -854,10 +859,10 @@ function StressDualChart({ usoSeries, mopsSeries, tipoCarga }) {
   return (
     <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-3">
       <div className="flex items-center justify-between text-[11px] mb-2">
-        <span className="font-semibold text-[var(--text)]">Rendimiento y Carga en vivo</span>
+        <span className="font-semibold text-[var(--text)]">{t("stress.perfChart")}</span>
         <div className="flex items-center gap-3 font-mono-tabular">
           <span className="text-[var(--accent)]">━ {rightLbl}</span>
-          <span className="text-[var(--violet)]">━ Uso CPU %</span>
+          <span className="text-[var(--violet)]">━ CPU %</span>
         </div>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[128px] block">
@@ -868,7 +873,7 @@ function StressDualChart({ usoSeries, mopsSeries, tipoCarga }) {
         {mopsPath && <path d={mopsPath} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round" />}
         {usoSeries.length < 2 && (
           <text x={W / 2} y={H / 2} textAnchor="middle" fill="var(--text-dim)" fontSize="11" className="font-mono-tabular">
-            Pulsa "Iniciar Test" para graficar carga y rendimiento…
+            {t("dg.stPerfIdle")}
           </text>
         )}
       </svg>
@@ -877,10 +882,10 @@ function StressDualChart({ usoSeries, mopsSeries, tipoCarga }) {
 }
 
 const STRESS_MODES = [
-  { id: "cpu", label: "CPU", icon: Cpu, desc: "Kernel C SHA256+FPU (~90%)" },
-  { id: "ram", label: "RAM", icon: MemoryStick, desc: "Integridad XOR y ancho de banda" },
-  { id: "gpu", label: "GPU", icon: Monitor, desc: "Shader WebGL + sensores GPU" },
-  { id: "combo", label: "Combinado", icon: Layers, desc: "CPU + RAM + GPU simultáneo" },
+  { id: "cpu", label: "CPU", icon: Cpu, lblKey: "stress.modeCpu", descKey: "stress.modeCpuDesc" },
+  { id: "ram", label: "RAM", icon: MemoryStick, lblKey: "stress.modeRam", descKey: "stress.modeRamDesc" },
+  { id: "gpu", label: "GPU", icon: Monitor, lblKey: "stress.modeGpu", descKey: "stress.modeGpuDesc" },
+  { id: "combo", label: "Combinado", icon: Layers, lblKey: "stress.modeCombo", descKey: "stress.modeComboDesc" },
 ];
 
 export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
@@ -913,11 +918,7 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
   const [mopsSeries, setMopsSeries] = useState([]);
   const [freqSeries, setFreqSeries] = useState([]);
   const [tempSeries, setTempSeries] = useState([]);
-  const [logs, setLogs] = useState([
-    "Listo para iniciar Stress Test multi-modo (CPU / RAM / GPU / Combinado).",
-    `Procesador detectado: ${hw.nombre_cpu || "CPU"} · Hilos lógicos: ${hw.nucleos || "?"} · GPU: ${hw.gpu_principal || "Detectada"}`,
-    "Guardia de seguridad activa: detiene automáticamente si RAM libre < 15% o Temp ≥ 95°C.",
-  ]);
+  const [logs, setLogs] = useState([]);
   const [verdict, setVerdict] = useState(null);
 
   useEffect(() => {
@@ -996,7 +997,7 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
 
   async function start() {
     const modoObj = STRESS_MODES.find((m) => m.id === tipoCarga) || STRESS_MODES[0];
-    setLogs([`Iniciando Stress Test ${modoObj.label} (${modoObj.desc}) · ${duracion} s…`]);
+    setLogs([`Iniciando Stress Test ${t(modoObj.lblKey)} (${t(modoObj.descKey)}) · ${duracion} s…`]);
     setUsoSeries([]);
     setMopsSeries([]);
     setFreqSeries([]);
@@ -1077,35 +1078,35 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
     <div className="space-y-4">
       <div className="grid grid-cols-4 gap-3">
         <KpiCard
-          label="Frecuencia / Temp."
+          label={t("dg.stFreqTmp")}
           value={`${Number(sample.freq_ghz).toFixed(2)} GHz`}
-          sub={tempNow != null ? `Temp: ${Number(tempNow).toFixed(1)} °C · Hilos: ${sample.workers}` : `Hilos activos: ${sample.workers || hw.nucleos || "?"}`}
+          sub={tempNow != null ? `Temp: ${Number(tempNow).toFixed(1)} °C · ${sample.workers}` : `${sample.workers || hw.nucleos || "?"}`}
           toneColor={tempNow != null && tempNow >= 88 ? "var(--err)" : "var(--accent)"}
         />
         <KpiCard
-          label="Carga CPU"
+          label="CPU"
           value={`${Number(sample.uso_pct).toFixed(1)}%`}
-          sub={`RAM libre: ${Number(sample.ram_libre_pct).toFixed(1)}%`}
+          sub={t("dg.stFreeRam", { p: Number(sample.ram_libre_pct).toFixed(1) })}
           toneColor={sample.uso_pct >= 82 ? "var(--ok)" : "var(--violet)"}
         />
         <KpiCard label={kpi3.label} value={kpi3.value} sub={kpi3.sub} toneColor={kpi3.toneColor} />
         <KpiCard
-          label="Estado / Seguridad"
+          label={t("dg.stStatSec")}
           value={
             running
               ? `${sample.estado} (${Math.round(sample.progreso)}%)`
               : verdict
               ? verdict.cancelado
-                ? "CANCELADO"
+                ? t("stress.cancelled")
                 : verdict.throttling || verdict.throttling_termico
-                ? "THROTTLING"
-                : "ESTABLE"
-              : "EN ESPERA"
+                ? t("stress.throttling")
+                : t("stress.stable")
+              : t("stress.waiting")
           }
           sub={
             verdict && !verdict.cancelado && !verdict.error
-              ? `Índice ${verdict.indice_rendimiento || 0} pts${verdict.temp_max_c != null ? ` · Máx ${verdict.temp_max_c}°C` : ""}`
-              : "Guardia RAM > 15% · Temp < 95°C"
+              ? `${verdict.indice_rendimiento || 0} pts${verdict.temp_max_c != null ? ` · Máx ${verdict.temp_max_c}°C` : ""}`
+              : `${t("dg.stG1")} · ${t("dg.stG2")}`
           }
           toneColor={estadoTone}
         />
@@ -1181,7 +1182,7 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
         </div>
 
         <MeterBar
-          label={`Progreso del Benchmark (${tipoCarga.toUpperCase()})`}
+          label={t("dg.stProg", { mode: tipoCarga.toUpperCase() })}
           pct={running ? sample.progreso : verdict && !verdict.cancelado ? 100 : 0}
           rightText={`${Number(running ? sample.t : verdict && !verdict.cancelado ? duracion : 0).toFixed(1)} s / ${duracion}.0 s`}
           warn={101}
@@ -1214,10 +1215,10 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
               {logs.join("\n")}
             </pre>
             <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11px] text-[var(--text-sec)] flex flex-wrap gap-x-4 gap-y-1">
-              <span>• Guardia RAM libre &lt; 15%</span>
-              <span>• Corte térmico ≥ 95°C</span>
-              <span>• RAM acotada ≤ 10% libre</span>
-              <span>• Cancelación instantánea sin procesos huérfanos</span>
+              <span>• {t("dg.stG1")}</span>
+              <span>• {t("dg.stG2")}</span>
+              <span>• {t("dg.stG3")}</span>
+              <span>• {t("dg.stG4")}</span>
             </div>
           </div>
         </div>
