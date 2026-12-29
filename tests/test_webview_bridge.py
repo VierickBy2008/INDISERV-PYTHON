@@ -706,10 +706,13 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
         import sys
         from unittest import mock
         from core.mantenimiento import (
+            _construir_script_formateo,
             _construir_script_particion,
+            _validar_parametros_formateo,
             _validar_parametros_particion,
             abrir_administrador_discos_windows,
             crear_particion_windows,
+            formatear_volumen_windows,
             obtener_esquema_discos_particiones,
         )
 
@@ -724,16 +727,34 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
         self.assertFalse(_validar_parametros_particion("unallocated", "", -1, 10)["ok"])
 
         v_ok = _validar_parametros_particion(
-            "shrink", "c:", None, 25.5, new_letter="E", label="Datos_PRO 1", fs="exfat", used_letters={"C"}
+            "shrink", "c:", None, 25.5, new_letter="E", label="Datos_PRO 1", fs="exfat", used_letters={"C"}, format_mode="full"
         )
         self.assertTrue(v_ok["ok"])
         self.assertEqual(v_ok["drive_letter"], "C")
         self.assertEqual(v_ok["new_letter"], "E")
         self.assertEqual(v_ok["fs"], "exFAT")
+        self.assertEqual(v_ok["format_mode"], "full")
         scr = _construir_script_particion(v_ok)
         self.assertIn("Resize-Partition -DriveLetter 'C'", scr)
         self.assertIn("-DriveLetter 'E'", scr)
         self.assertIn("-FileSystem 'exFAT'", scr)
+        self.assertIn(" -Full", scr)
+        self.assertFalse(_validar_parametros_particion("shrink", "C", None, 20, format_mode="wipe")["ok"])
+
+        # Validaciones estrictas de formateo con triple candado (Opción B)
+        self.assertFalse(_validar_parametros_formateo("C", "Win", "NTFS", "full", "FORMATEAR C:")["ok"])
+        self.assertFalse(_validar_parametros_formateo("A", "Floppy", "NTFS", "quick", "FORMATEAR A:")["ok"])
+        self.assertFalse(_validar_parametros_formateo("E", "USB", "NTFS", "full", "WRONG")["ok"])
+        self.assertFalse(_validar_parametros_formateo("E", "USB'; calc", "NTFS", "quick", "FORMATEAR E:")["ok"])
+        self.assertFalse(_validar_parametros_formateo("E", "USB", "EXT4", "quick", "FORMATEAR E:")["ok"])
+        f_ok = _validar_parametros_formateo("e:", "Mi USB", "fat32", "full", "formatear e:")
+        self.assertTrue(f_ok["ok"])
+        self.assertEqual(f_ok["drive_letter"], "E")
+        self.assertEqual(f_ok["fs"], "FAT32")
+        f_scr = _construir_script_formateo(f_ok)
+        self.assertIn("Format-Volume -DriveLetter 'E'", f_scr)
+        self.assertIn(" -Full", f_scr)
+        self.assertIn("FAT32", f_scr)
 
         if sys.platform == "win32":
             layout = obtener_esquema_discos_particiones()
@@ -764,6 +785,28 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
                 }],
                 "used_letters": ["C"],
                 "free_letters": ["D", "E", "F"],
+                "formattable_volumes": [
+                    {
+                        "drive_letter": "E",
+                        "label": "USB",
+                        "fs": "exFAT",
+                        "drive_type": "Removable",
+                        "size_gb": 16.0,
+                        "free_gb": 10.0,
+                        "is_ssd": False,
+                        "can_format": True,
+                    },
+                    {
+                        "drive_letter": "F",
+                        "label": "Backup",
+                        "fs": "NTFS",
+                        "drive_type": "Fixed",
+                        "size_gb": 64.0,
+                        "free_gb": 50.0,
+                        "is_ssd": True,
+                        "can_format": True,
+                    },
+                ],
             }
             with mock.patch("core.mantenimiento.obtener_esquema_discos_particiones", return_value=fake_layout), \
                  mock.patch.object(ctypes.windll.shell32, "ShellExecuteW", return_value=42) as m_sh:
@@ -771,13 +814,20 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
                 self.assertFalse(r_bad["ok"])
                 m_sh.assert_not_called()
 
-                r_ok = crear_particion_windows("shrink", "C", None, 20.0, "D", "Datos", "NTFS")
+                r_ok = crear_particion_windows("shrink", "C", None, 20.0, "D", "Datos", "NTFS", format_mode="full")
                 self.assertTrue(r_ok["ok"])
                 self.assertIn("system32", m_sh.call_args[0][2].lower())
                 self.assertIn("-EncodedCommand ", m_sh.call_args[0][3])
 
                 r_ua = crear_particion_windows("unallocated", "", 0, 20.0, "E", "Backup", "exFAT")
                 self.assertTrue(r_ua["ok"])
+                self.assertIn("-EncodedCommand ", m_sh.call_args[0][3])
+
+                # Opción B: C: y FAT32 > 32GB bloqueados, USB E: permitido con frase exacta
+                self.assertFalse(formatear_volumen_windows("C", "Win", "NTFS", "full", "FORMATEAR C:")["ok"])
+                self.assertFalse(formatear_volumen_windows("F", "Big", "FAT32", "quick", "FORMATEAR F:")["ok"])
+                r_fmt = formatear_volumen_windows("E", "MiUSB", "FAT32", "full", "FORMATEAR E:")
+                self.assertTrue(r_fmt["ok"])
                 self.assertIn("-EncodedCommand ", m_sh.call_args[0][3])
 
                 r_msc = abrir_administrador_discos_windows()
@@ -789,6 +839,7 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
             b = IndiServBridge()
             try:
                 self.assertFalse(b.disk_create_partition("invalid")["ok"])
+                self.assertFalse(b.disk_format_volume("invalid")["ok"])
             finally:
                 b._live_stop.set()
 

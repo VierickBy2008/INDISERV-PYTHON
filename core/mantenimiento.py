@@ -815,6 +815,7 @@ def _validar_parametros_particion(
     label: str = "Datos",
     fs: str = "NTFS",
     used_letters: set[str] | None = None,
+    format_mode: str = "quick",
 ) -> dict:
     """Valida estrictamente todos los parámetros antes de construir el script PowerShell."""
     modo_clean = str(modo or "").strip().lower()
@@ -868,6 +869,10 @@ def _validar_parametros_particion(
     elif fs_clean != "NTFS":
         return {"ok": False, "error": "Sistema de archivos inválido (use NTFS o exFAT)."}
 
+    fmode = str(format_mode or "quick").strip().lower()
+    if fmode not in ("quick", "full"):
+        return {"ok": False, "error": "Tipo de formateo inválido (use 'quick' o 'full')."}
+
     return {
         "ok": True,
         "modo": modo_clean,
@@ -877,6 +882,56 @@ def _validar_parametros_particion(
         "new_letter": nl_clean,
         "label": lbl_raw,
         "fs": fs_clean,
+        "format_mode": fmode,
+    }
+
+
+def _validar_parametros_formateo(
+    drive_letter: str,
+    label: str = "Datos",
+    fs: str = "NTFS",
+    format_mode: str = "quick",
+    confirm_text: str = "",
+) -> dict:
+    """Valida estrictamente un formateo de volumen secundario/USB con triple candado."""
+    dl_clean = str(drive_letter or "").strip().upper().rstrip(":\\/")
+    if not re.fullmatch(r"[A-Z]", dl_clean):
+        return {"ok": False, "error": "Selecciona una letra de unidad válida."}
+    if dl_clean in ("A", "B", "C"):
+        return {
+            "ok": False,
+            "error": f"Por seguridad, la unidad {dl_clean}: está bloqueada y no se puede formatear desde aquí.",
+        }
+
+    expected = f"FORMATEAR {dl_clean}:"
+    if str(confirm_text or "").strip().upper() != expected:
+        return {"ok": False, "error": f"Escribe exactamente '{expected}' para confirmar el formateo."}
+
+    lbl_raw = str(label or "Datos").strip() or "Datos"
+    if not _PART_LABEL_RE.fullmatch(lbl_raw):
+        return {
+            "ok": False,
+            "error": "El nombre solo admite letras, números, espacios, guiones y _ (máx. 32).",
+        }
+
+    fs_up = str(fs or "NTFS").strip().upper()
+    if fs_up == "EXFAT":
+        fs_clean = "exFAT"
+    elif fs_up in ("NTFS", "FAT32"):
+        fs_clean = fs_up
+    else:
+        return {"ok": False, "error": "Sistema de archivos inválido (use NTFS, exFAT o FAT32)."}
+
+    fmode = str(format_mode or "quick").strip().lower()
+    if fmode not in ("quick", "full"):
+        return {"ok": False, "error": "Tipo de formateo inválido (use 'quick' o 'full')."}
+
+    return {
+        "ok": True,
+        "drive_letter": dl_clean,
+        "label": lbl_raw,
+        "fs": fs_clean,
+        "format_mode": fmode,
     }
 
 
@@ -914,10 +969,11 @@ def obtener_esquema_discos_particiones() -> dict:
     script = (
         "$ProgressPreference = 'SilentlyContinue'\n"
         "$ErrorActionPreference = 'Stop'\n"
-        "$disks = @(Get-Disk | Sort-Object Number | Select-Object Number, FriendlyName, Size, AllocatedSize, LargestFreeExtent, PartitionStyle, IsBoot, IsSystem)\n"
+        "$disks = @(Get-Disk | Sort-Object Number | Select-Object Number, FriendlyName, Size, AllocatedSize, LargestFreeExtent, PartitionStyle, BusType, IsBoot, IsSystem)\n"
+        "$pds = @(try { Get-PhysicalDisk | Select-Object DeviceId, MediaType, BusType } catch { @() })\n"
         "$parts = @(Get-Partition | Sort-Object DiskNumber, PartitionNumber | Select-Object DiskNumber, PartitionNumber, DriveLetter, Size, Type, IsActive, IsBoot, IsSystem)\n"
-        "$vols = @(Get-Volume | Where-Object { $_.DriveLetter } | Select-Object DriveLetter, FileSystemLabel, FileSystem, Size, SizeRemaining, HealthStatus)\n"
-        "[PSCustomObject]@{ disks=$disks; partitions=$parts; volumes=$vols } | ConvertTo-Json -Depth 4 -Compress\n"
+        "$vols = @(Get-Volume | Where-Object { $_.DriveLetter } | Select-Object DriveLetter, DriveType, FileSystemLabel, FileSystem, Size, SizeRemaining, HealthStatus)\n"
+        "[PSCustomObject]@{ disks=$disks; pds=$pds; partitions=$parts; volumes=$vols } | ConvertTo-Json -Depth 4 -Compress\n"
     )
     b64 = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     try:
@@ -959,6 +1015,17 @@ def obtener_esquema_discos_particiones() -> dict:
             "error": f"Error leyendo particiones: {exc}",
         }
 
+    pd_map: dict[int, dict] = {}
+    for pd in _as_list(data.get("pds")):
+        if not isinstance(pd, dict):
+            continue
+        try:
+            pd_id = int(str(pd.get("DeviceId", "-1")).strip())
+        except ValueError:
+            continue
+        if pd_id >= 0:
+            pd_map[pd_id] = pd
+
     vol_map: dict[str, dict] = {}
     used_letters: set[str] = set()
     for v in _as_list(data.get("volumes")):
@@ -969,7 +1036,23 @@ def obtener_esquema_discos_particiones() -> dict:
             used_letters.add(dl)
             vol_map[dl] = v
 
+    disk_meta_map: dict[int, dict] = {}
+    for d in _as_list(data.get("disks")):
+        if not isinstance(d, dict):
+            continue
+        dn = int(d.get("Number") or 0)
+        pd_info = pd_map.get(dn, {})
+        media = str(pd_info.get("MediaType") or "").strip()
+        bus = str(d.get("BusType") or pd_info.get("BusType") or "").strip()
+        is_ssd = media.upper() == "SSD" or bus.upper() == "NVME"
+        disk_meta_map[dn] = {
+            "media_type": media or ("SSD" if is_ssd else "HDD" if media.upper() == "HDD" else "Unknown"),
+            "bus_type": bus,
+            "is_ssd": is_ssd,
+        }
+
     parts_by_disk: dict[int, list[dict]] = {}
+    part_by_letter: dict[str, dict] = {}
     for p in _as_list(data.get("partitions")):
         if not isinstance(p, dict):
             continue
@@ -988,6 +1071,7 @@ def obtener_esquema_discos_particiones() -> dict:
         free_gb = round(free_b / (1024 ** 3), 2) if dl else 0.0
         used_gb = round(max(0.0, size_gb - free_gb), 2) if dl else size_gb
         fs_name = str(vol.get("FileSystem") or "").strip()
+        drive_type = str(vol.get("DriveType") or "Fixed").strip()
         p_type = str(p.get("Type") or "Unknown").strip()
         is_boot = bool(p.get("IsBoot"))
         is_sys = bool(p.get("IsSystem"))
@@ -1000,22 +1084,30 @@ def obtener_esquema_discos_particiones() -> dict:
             and (free_gb - reserve_gb) >= 1.0
         )
         max_shrink_gb = round(max(0.0, free_gb - reserve_gb), 1) if can_shrink else 0.0
+        dmeta = disk_meta_map.get(dn, {"media_type": "Unknown", "bus_type": "", "is_ssd": False})
 
-        parts_by_disk.setdefault(dn, []).append({
+        p_obj = {
             "partition_number": int(p.get("PartitionNumber") or 0),
             "drive_letter": dl,
             "size_gb": size_gb,
             "free_gb": free_gb,
             "used_gb": used_gb,
             "fs": fs_name,
+            "drive_type": drive_type,
             "label": str(vol.get("FileSystemLabel") or "").strip(),
             "type": p_type,
             "health": str(vol.get("HealthStatus") or "Healthy").strip(),
             "is_boot": is_boot,
             "is_system": is_sys,
+            "is_ssd": dmeta["is_ssd"],
+            "media_type": dmeta["media_type"],
+            "disk_number": dn,
             "can_shrink": can_shrink,
             "max_shrink_gb": max_shrink_gb,
-        })
+        }
+        parts_by_disk.setdefault(dn, []).append(p_obj)
+        if dl:
+            part_by_letter[dl] = p_obj
 
     disks_out: list[dict] = []
     for d in _as_list(data.get("disks")):
@@ -1025,6 +1117,7 @@ def obtener_esquema_discos_particiones() -> dict:
         size_b = int(d.get("Size") or 0)
         alloc_b = int(d.get("AllocatedSize") or 0)
         largest_free_b = int(d.get("LargestFreeExtent") or 0)
+        dmeta = disk_meta_map.get(dn, {"media_type": "Unknown", "bus_type": "", "is_ssd": False})
         disks_out.append({
             "number": dn,
             "name": str(d.get("FriendlyName") or f"Disk {dn}").strip(),
@@ -1032,9 +1125,40 @@ def obtener_esquema_discos_particiones() -> dict:
             "allocated_gb": round(alloc_b / (1024 ** 3), 2),
             "unallocated_gb": round(largest_free_b / (1024 ** 3), 2),
             "style": str(d.get("PartitionStyle") or "GPT").strip().upper(),
+            "media_type": dmeta["media_type"],
+            "bus_type": dmeta["bus_type"],
+            "is_ssd": dmeta["is_ssd"],
             "is_boot": bool(d.get("IsBoot")),
             "is_system": bool(d.get("IsSystem")),
             "partitions": parts_by_disk.get(dn, []),
+        })
+
+    # Lista de volúmenes secundarios o USB formateables (C:, A:, B:, boot, system y recovery SIEMPRE excluidos)
+    formattable_volumes: list[dict] = []
+    for dl in sorted(vol_map.keys()):
+        if dl in ("A", "B", "C"):
+            continue
+        vol = vol_map[dl]
+        dtype = str(vol.get("DriveType") or "").strip()
+        if dtype.lower() not in ("fixed", "removable"):
+            continue
+        pinfo = part_by_letter.get(dl, {})
+        p_type = str(pinfo.get("type") or "").strip().lower()
+        if pinfo.get("is_boot") or pinfo.get("is_system") or p_type in ("system", "reserved", "recovery", "efi"):
+            continue
+        sz_gb = round(int(vol.get("Size") or 0) / (1024 ** 3), 2)
+        rem_gb = round(int(vol.get("SizeRemaining") or 0) / (1024 ** 3), 2)
+        formattable_volumes.append({
+            "drive_letter": dl,
+            "label": str(vol.get("FileSystemLabel") or "").strip(),
+            "fs": str(vol.get("FileSystem") or "").strip(),
+            "drive_type": dtype,
+            "size_gb": sz_gb,
+            "free_gb": rem_gb,
+            "disk_number": pinfo.get("disk_number"),
+            "media_type": pinfo.get("media_type", "Unknown"),
+            "is_ssd": bool(pinfo.get("is_ssd", False)),
+            "can_format": True,
         })
 
     free_letters = [chr(c) for c in range(ord("D"), ord("Z") + 1) if chr(c) not in used_letters]
@@ -1044,6 +1168,7 @@ def obtener_esquema_discos_particiones() -> dict:
         "disks": disks_out,
         "used_letters": sorted(used_letters),
         "free_letters": free_letters,
+        "formattable_volumes": formattable_volumes,
     }
 
 
@@ -1055,6 +1180,8 @@ def _construir_script_particion(params: dict) -> str:
     fs = params["fs"]
     nl = params["new_letter"]
     assign_arg = f"-DriveLetter '{nl}'" if nl else "-AssignDriveLetter"
+    full_flag = " -Full" if params.get("format_mode") == "full" else ""
+    fmt_lbl = "COMPLETO (sobrescritura con ceros)" if full_flag else "RAPIDO"
 
     if modo == "shrink":
         dl = params["drive_letter"]
@@ -1096,8 +1223,8 @@ def _construir_script_particion(params: dict) -> str:
             "    $alloc = [int64]([math]::Floor(([math]::Min($reqBytes, $avail)) / 1MB) * 1MB)\n"
             f"    $newPart = New-Partition -DiskNumber $part.DiskNumber -Size $alloc {assign_arg}\n"
             "  }\n"
-            f"  Write-Host '[3/3] Formateando como {fs} ({label_ps})...' -ForegroundColor Yellow\n"
-            f"  Format-Volume -Partition $newPart -FileSystem '{fs}' -NewFileSystemLabel '{label_ps}' -Confirm:$false | Out-Null\n"
+            f"  Write-Host '[3/3] Formateando como {fs} ({label_ps}) - modo {fmt_lbl}...' -ForegroundColor Yellow\n"
+            f"  Format-Volume -Partition $newPart -FileSystem '{fs}' -NewFileSystemLabel '{label_ps}'{full_flag} -Confirm:$false | Out-Null\n"
             "  Write-Host ''\n"
             "  Write-Host ('LISTO: Particion ' + $newPart.DriveLetter + ': creada correctamente.') -ForegroundColor Green\n"
             "} catch {\n"
@@ -1127,10 +1254,46 @@ def _construir_script_particion(params: dict) -> str:
         "    $alloc = [int64]([math]::Floor($reqBytes / 1MB) * 1MB)\n"
         f"    $newPart = New-Partition -DiskNumber {dn} -Size $alloc {assign_arg}\n"
         "  }\n"
-        f"  Write-Host '[2/2] Formateando como {fs} ({label_ps})...' -ForegroundColor Yellow\n"
-        f"  Format-Volume -Partition $newPart -FileSystem '{fs}' -NewFileSystemLabel '{label_ps}' -Confirm:$false | Out-Null\n"
+        f"  Write-Host '[2/2] Formateando como {fs} ({label_ps}) - modo {fmt_lbl}...' -ForegroundColor Yellow\n"
+        f"  Format-Volume -Partition $newPart -FileSystem '{fs}' -NewFileSystemLabel '{label_ps}'{full_flag} -Confirm:$false | Out-Null\n"
         "  Write-Host ''\n"
         "  Write-Host ('LISTO: Particion ' + $newPart.DriveLetter + ': creada correctamente.') -ForegroundColor Green\n"
+        "} catch {\n"
+        "  Write-Host ''\n"
+        "  Write-Host ('ERROR: ' + $_.Exception.Message) -ForegroundColor Red\n"
+        "}\n"
+        "Write-Host ''\n"
+        "Read-Host 'Presiona Enter para cerrar'\n"
+    )
+
+
+def _construir_script_formateo(params: dict) -> str:
+    """Construye el script PowerShell elevado para formatear una unidad secundaria o USB."""
+    dl = params["drive_letter"]
+    fs = params["fs"]
+    label_ps = params["label"].replace("'", "''")
+    is_full = params.get("format_mode") == "full"
+    full_flag = " -Full" if is_full else ""
+    fmt_lbl = "COMPLETO (sobrescribe con ceros y revisa sectores)" if is_full else "RAPIDO"
+    return (
+        "$ErrorActionPreference = 'Stop'\n"
+        "Write-Host '=== IndiServ Analytica · Formateo Seguro de Unidad ===' -ForegroundColor Cyan\n"
+        f"Write-Host 'Unidad: {dl}: | Formato: {fs} | Etiqueta: {label_ps} | Modo: {fmt_lbl}' -ForegroundColor White\n"
+        "Write-Host ''\n"
+        "try {\n"
+        f"  if ('{dl}' -in @('A','B','C')) {{ throw 'Por seguridad, {dl}: no puede formatearse.' }}\n"
+        f"  $vol = Get-Volume -DriveLetter '{dl}'\n"
+        "  if ($vol.DriveType -notin @('Fixed','Removable')) { throw 'Tipo de unidad no compatible para formateo.' }\n"
+        f"  if ('{fs}' -eq 'FAT32' -and [int64]$vol.Size -gt 32GB) {{ throw 'FAT32 solo admite volumenes de hasta 32 GB.' }}\n"
+        f"  $part = Get-Partition -DriveLetter '{dl}' -ErrorAction SilentlyContinue\n"
+        "  if ($part) {\n"
+        "    if ($part.IsBoot -or $part.IsSystem) { throw 'Bloqueo de seguridad: particion de arranque o sistema.' }\n"
+        "    if ($part.Type -in @('System','Reserved','Recovery')) { throw 'Bloqueo de seguridad: particion reservada o de recuperacion.' }\n"
+        "  }\n"
+        f"  Write-Host 'Formateando {dl}: ({fmt_lbl})...' -ForegroundColor Yellow\n"
+        f"  Format-Volume -DriveLetter '{dl}' -FileSystem '{fs}' -NewFileSystemLabel '{label_ps}'{full_flag} -Force -Confirm:$false | Out-Null\n"
+        "  Write-Host ''\n"
+        f"  Write-Host 'LISTO: Unidad {dl}: formateada correctamente como {fs}.' -ForegroundColor Green\n"
         "} catch {\n"
         "  Write-Host ''\n"
         "  Write-Host ('ERROR: ' + $_.Exception.Message) -ForegroundColor Red\n"
@@ -1148,6 +1311,7 @@ def crear_particion_windows(
     new_letter: str = "",
     label: str = "Datos",
     fs: str = "NTFS",
+    format_mode: str = "quick",
 ) -> dict:
     """Solicita elevación UAC puntual y crea una partición nueva en Windows de forma segura."""
     if sys.platform != "win32":
@@ -1164,6 +1328,7 @@ def crear_particion_windows(
         label=label,
         fs=fs,
         used_letters=used_letters,
+        format_mode=format_mode,
     )
     if not val.get("ok"):
         return val
@@ -1214,6 +1379,61 @@ def crear_particion_windows(
         return {"ok": False, "error": f"No se pudo abrir la consola elevada de Windows (código {rc})."}
     except Exception as exc:
         return {"ok": False, "error": f"Error al iniciar asistente de particiones: {exc}"}
+
+
+def formatear_volumen_windows(
+    drive_letter: str,
+    label: str = "Datos",
+    fs: str = "NTFS",
+    format_mode: str = "quick",
+    confirm_text: str = "",
+) -> dict:
+    """Solicita elevación UAC y formatea un volumen secundario/USB con triple candado de seguridad."""
+    if sys.platform != "win32":
+        return {"ok": False, "error": "El formateo nativo solo está disponible en Windows."}
+
+    val = _validar_parametros_formateo(
+        drive_letter=drive_letter,
+        label=label,
+        fs=fs,
+        format_mode=format_mode,
+        confirm_text=confirm_text,
+    )
+    if not val.get("ok"):
+        return val
+
+    layout = obtener_esquema_discos_particiones()
+    if not layout.get("ok"):
+        return {"ok": False, "error": layout.get("error") or "No se pudo verificar la unidad en Windows."}
+
+    vol = next(
+        (v for v in (layout.get("formattable_volumes") or []) if v.get("drive_letter") == val["drive_letter"]),
+        None,
+    )
+    if not vol:
+        return {
+            "ok": False,
+            "error": f"La unidad {val['drive_letter']}: no existe o está protegida por el sistema.",
+        }
+    if val["fs"] == "FAT32" and float(vol.get("size_gb") or 0) > 32.0:
+        return {"ok": False, "error": "FAT32 solo admite volúmenes de hasta 32 GB."}
+
+    ps_exe = _resolver_ejecutable_system32("powershell.exe")
+    if not ps_exe:
+        return {"ok": False, "error": "No se encontró powershell.exe verificado en System32."}
+
+    script = _construir_script_formateo(val)
+    b64 = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    params = f"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {b64}"
+    try:
+        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", ps_exe, params, None, 1))
+        if rc > 32:
+            return {"ok": True, "launched": True}
+        if rc == 5:
+            return {"ok": False, "error": "Permiso de Administrador cancelado por el usuario (UAC)."}
+        return {"ok": False, "error": f"No se pudo abrir la consola elevada de Windows (código {rc})."}
+    except Exception as exc:
+        return {"ok": False, "error": f"Error al iniciar formateo: {exc}"}
 
 
 def abrir_administrador_discos_windows() -> dict:

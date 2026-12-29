@@ -54,6 +54,7 @@ from core.mantenimiento import (
     crear_particion_windows,
     detectar_entorno_bios,
     escanear_temporales_seguros,
+    formatear_volumen_windows,
     limpiar_temporales_seguros,
     obtener_advertencias_bios,
     obtener_esquema_discos_particiones,
@@ -1102,6 +1103,18 @@ class IndiServBridge:
             new_letter=str(payload.get("new_letter") or ""),
             label=str(payload.get("label") or "Datos"),
             fs=str(payload.get("fs") or "NTFS"),
+            format_mode=str(payload.get("format_mode") or "quick"),
+        ))
+
+    def disk_format_volume(self, payload: dict) -> dict:
+        if not isinstance(payload, dict):
+            return {"ok": False, "error": "Parámetros de formateo inválidos."}
+        return _json_safe(formatear_volumen_windows(
+            drive_letter=str(payload.get("drive_letter") or ""),
+            label=str(payload.get("label") or "Datos"),
+            fs=str(payload.get("fs") or "NTFS"),
+            format_mode=str(payload.get("format_mode") or "quick"),
+            confirm_text=str(payload.get("confirm_text") or ""),
         ))
 
     def disk_open_diskmgmt(self) -> dict:

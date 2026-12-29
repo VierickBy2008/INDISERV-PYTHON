@@ -680,9 +680,20 @@ export function DisksView({ hwState, pushToast }) {
   const [label, setLabel] = useState("Datos");
   const [newLetter, setNewLetter] = useState("AUTO");
   const [fsType, setFsType] = useState("NTFS");
+  const [formatMode, setFormatMode] = useState("quick");
   const [confirmed, setConfirmed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState("");
+
+  // Estado para Opción B: Formatear unidad secundaria / USB (triple candado)
+  const [fmtDrive, setFmtDrive] = useState("");
+  const [fmtLabel, setFmtLabel] = useState("Datos");
+  const [fmtFs, setFmtFs] = useState("NTFS");
+  const [fmtMode, setFmtMode] = useState("quick");
+  const [fmtConfirmText, setFmtConfirmText] = useState("");
+  const [fmtChecked, setFmtChecked] = useState(false);
+  const [formatting, setFormatting] = useState(false);
+  const [fmtError, setFmtError] = useState("");
 
   async function refreshLayout() {
     setLoadingLayout(true);
@@ -708,6 +719,10 @@ export function DisksView({ hwState, pushToast }) {
       if (freeDisks.length > 0) {
         setSourceDisk(Number(freeDisks[0].number || 0));
       }
+      const fmtList = Array.isArray(res.formattable_volumes) ? res.formattable_volumes : [];
+      if (fmtList.length > 0 && !fmtList.some((v) => v.drive_letter === fmtDrive)) {
+        setFmtDrive(fmtList[0].drive_letter);
+      }
     }
   }
 
@@ -730,8 +745,20 @@ export function DisksView({ hwState, pushToast }) {
     [layout]
   );
 
+  const formattableVols = useMemo(
+    () => (Array.isArray(layout?.formattable_volumes) ? layout.formattable_volumes : []),
+    [layout]
+  );
+
   const selectedPart = shrinkableParts.find((p) => p.drive_letter === sourceDrive) || shrinkableParts[0] || null;
   const selectedDisk = disksWithFree.find((d) => Number(d.number) === Number(sourceDisk)) || disksWithFree[0] || null;
+  const selectedFmtVol = formattableVols.find((v) => v.drive_letter === fmtDrive) || formattableVols[0] || null;
+  const targetIsSsd =
+    wizardMode === "shrink"
+      ? Boolean(selectedPart?.is_ssd)
+      : wizardMode === "unallocated"
+      ? Boolean(selectedDisk?.is_ssd)
+      : Boolean(selectedFmtVol?.is_ssd);
   const maxAllowedGb =
     wizardMode === "shrink"
       ? Number(selectedPart?.max_shrink_gb || 0)
@@ -754,6 +781,7 @@ export function DisksView({ hwState, pushToast }) {
       new_letter: newLetter === "AUTO" ? "" : newLetter,
       label: cleanLabel.slice(0, 32),
       fs: fsType,
+      format_mode: formatMode,
     });
     setCreating(false);
     if (res?.ok) {
@@ -761,6 +789,38 @@ export function DisksView({ hwState, pushToast }) {
       pushToast?.(t("part.launched"), "ok");
     } else {
       setFormError(res?.error || t("part.errInvalid"));
+    }
+  }
+
+  async function handleFormatVolume() {
+    setFmtError("");
+    if (!selectedFmtVol) return;
+    const dl = selectedFmtVol.drive_letter;
+    const phrase = `FORMATEAR ${dl}:`;
+    if (fmtConfirmText.trim().toUpperCase() !== phrase) {
+      setFmtError(t("fmt.errConfirm", { phrase }));
+      return;
+    }
+    if (fmtFs === "FAT32" && Number(selectedFmtVol.size_gb || 0) > 32) {
+      setFmtError(t("fmt.fat32Cap"));
+      return;
+    }
+    const cleanLabel = String(fmtLabel || "Datos").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "Datos";
+    setFormatting(true);
+    const res = await callApi("disk_format_volume", {
+      drive_letter: dl,
+      label: cleanLabel.slice(0, 32),
+      fs: fmtFs,
+      format_mode: fmtMode,
+      confirm_text: fmtConfirmText.trim().toUpperCase(),
+    });
+    setFormatting(false);
+    if (res?.ok) {
+      setFmtConfirmText("");
+      setFmtChecked(false);
+      pushToast?.(t("fmt.launched", { drive: dl }), "ok");
+    } else {
+      setFmtError(res?.error || t("part.errInvalid"));
     }
   }
 
@@ -991,9 +1051,168 @@ export function DisksView({ hwState, pushToast }) {
               >
                 {t("part.tabFree")} {disksWithFree.length > 0 ? `(${disksWithFree.length})` : ""}
               </button>
+              <button
+                type="button"
+                onClick={() => { setWizardMode("format"); setFmtError(""); }}
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer transition-colors ${
+                  wizardMode === "format"
+                    ? "bg-[var(--err)] text-white border-[var(--err)]"
+                    : "bg-[var(--surface)] text-[var(--err)] border-[var(--err)]/40 hover:bg-[var(--err-soft)]"
+                }`}
+              >
+                {t("fmt.tabFormat")} {formattableVols.length > 0 ? `(${formattableVols.length})` : ""}
+              </button>
             </div>
 
-            {wizardMode === "shrink" && shrinkableParts.length === 0 ? (
+            {wizardMode === "format" ? (
+              formattableVols.length === 0 ? (
+                <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[12px] text-[var(--text-dim)] flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-[var(--ok)] shrink-0" />
+                  <span>{t("fmt.noVolumes")}</span>
+                </div>
+              ) : (() => {
+                const dl = selectedFmtVol?.drive_letter || "";
+                const phrase = `FORMATEAR ${dl}:`;
+                const phraseOk = fmtConfirmText.trim().toUpperCase() === phrase;
+                const fatBlocked = fmtFs === "FAT32" && Number(selectedFmtVol?.size_gb || 0) > 32;
+                return (
+                  <div className="p-4 rounded-xl bg-[var(--err-soft)]/50 border border-[var(--err)]/45 space-y-4">
+                    <div className="p-3 rounded-lg bg-[var(--err-soft)] border border-[var(--err)]/40 text-[12px] text-[var(--err)] flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        {t("fmt.dangerWarn", {
+                          drive: dl,
+                          size: Number(selectedFmtVol?.size_gb || 0).toFixed(1),
+                        })}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("fmt.targetVol")}</label>
+                        <select
+                          value={dl}
+                          onChange={(e) => {
+                            setFmtDrive(e.target.value);
+                            setFmtConfirmText("");
+                            setFmtChecked(false);
+                            setFmtError("");
+                          }}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                        >
+                          {formattableVols.map((v) => (
+                            <option key={v.drive_letter} value={v.drive_letter}>
+                              {v.drive_letter}: {v.label ? `(${v.label}) ` : ""}· {v.size_gb.toFixed(1)} GB · {v.drive_type === "Removable" ? t("fmt.removable") : t("fmt.fixed")}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("part.label")}</label>
+                        <input
+                          value={fmtLabel}
+                          maxLength={32}
+                          onChange={(e) => setFmtLabel(e.target.value)}
+                          placeholder="Datos"
+                          className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("part.fs")}</label>
+                        <select
+                          value={fmtFs}
+                          onChange={(e) => setFmtFs(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                        >
+                          <option value="NTFS">NTFS</option>
+                          <option value="exFAT">exFAT</option>
+                          <option value="FAT32">FAT32 (≤ 32 GB)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {fatBlocked && (
+                      <div className="p-2.5 rounded-lg bg-[var(--warn-soft)] border border-[var(--warn)]/40 text-[11.5px] text-[var(--warn)]">
+                        {t("fmt.fat32Cap")}
+                      </div>
+                    )}
+
+                    {/* Selector Rápido / Completo */}
+                    <div className="space-y-1.5">
+                      <div className="text-[11.5px] font-semibold text-[var(--text)]">{t("fmt.modeLabel")}</div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {[
+                          { id: "quick", title: t("fmt.quick"), hint: t("fmt.quickHint") },
+                          { id: "full", title: t("fmt.full"), hint: t("fmt.fullHint") },
+                        ].map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setFmtMode(m.id)}
+                            className={`text-left p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                              fmtMode === m.id
+                                ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text)]"
+                                : "bg-[var(--card)] border-[var(--border)] text-[var(--text-sec)]"
+                            }`}
+                          >
+                            <div className="text-[12px] font-semibold">{m.title}</div>
+                            <div className="text-[11px] text-[var(--text-dim)] mt-0.5">{m.hint}</div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {fmtMode === "full" && (
+                      <div className="p-2.5 rounded-lg bg-[var(--warn-soft)] border border-[var(--warn)]/40 text-[11.5px] text-[var(--warn)]">
+                        {selectedFmtVol?.is_ssd ? t("fmt.ssdWarn") : t("fmt.etaNote")}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11.5px] text-[var(--text-sec)] mb-1">
+                        {t("fmt.typeConfirm", { phrase })}
+                      </label>
+                      <input
+                        value={fmtConfirmText}
+                        onChange={(e) => setFmtConfirmText(e.target.value)}
+                        placeholder={phrase}
+                        className="w-full max-w-xs h-9 px-3 rounded-lg bg-[var(--card)] border border-[var(--err)]/50 font-mono-tabular text-[12.5px] text-[var(--text)]"
+                      />
+                    </div>
+
+                    <label className="flex items-start gap-2 text-[12px] text-[var(--text-sec)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={fmtChecked}
+                        onChange={(e) => setFmtChecked(e.target.checked)}
+                        className="mt-0.5 accent-[var(--err)]"
+                      />
+                      <span>{t("fmt.checkConfirm", { drive: dl })}</span>
+                    </label>
+
+                    {fmtError && (
+                      <div className="p-2.5 rounded-lg bg-[var(--err-soft)] border border-[var(--err)]/40 text-[12px] text-[var(--err)]">
+                        {fmtError}
+                      </div>
+                    )}
+
+                    <div className="flex justify-end">
+                      <Button
+                        variant="danger"
+                        size="md"
+                        disabled={!phraseOk || !fmtChecked || fatBlocked || formatting}
+                        onClick={handleFormatVolume}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        {formatting ? t("fmt.busy") : t("fmt.btn", { drive: dl })}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : wizardMode === "shrink" && shrinkableParts.length === 0 ? (
               <div className="p-3.5 rounded-xl bg-[var(--warn-soft)] border border-[var(--warn)]/35 text-[12px] text-[var(--warn)]">
                 {t("part.noShrink")}
               </div>
@@ -1137,6 +1356,36 @@ export function DisksView({ hwState, pushToast }) {
                       className="w-24 h-8.5 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] font-mono-tabular text-[12.5px] text-center text-[var(--text)]"
                     />
                   </div>
+                </div>
+
+                {/* Opción A: Selector Rápido / Completo al crear partición nueva */}
+                <div className="space-y-1.5">
+                  <div className="text-[11.5px] font-semibold text-[var(--text)]">{t("fmt.modeLabel")}</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {[
+                      { id: "quick", title: t("fmt.quick"), hint: t("fmt.quickHint") },
+                      { id: "full", title: t("fmt.full"), hint: t("fmt.fullHint") },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setFormatMode(m.id)}
+                        className={`text-left p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                          formatMode === m.id
+                            ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text)]"
+                            : "bg-[var(--card)] border-[var(--border)] text-[var(--text-sec)]"
+                        }`}
+                      >
+                        <div className="text-[12px] font-semibold">{m.title}</div>
+                        <div className="text-[11px] text-[var(--text-dim)] mt-0.5">{m.hint}</div>
+                      </button>
+                    ))}
+                  </div>
+                  {formatMode === "full" && (
+                    <div className="p-2.5 rounded-lg bg-[var(--warn-soft)] border border-[var(--warn)]/40 text-[11.5px] text-[var(--warn)]">
+                      {targetIsSsd ? t("fmt.ssdWarn") : t("fmt.etaNote")}
+                    </div>
+                  )}
                 </div>
 
                 {/* Vista previa Antes -> Después */}
