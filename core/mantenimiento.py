@@ -13,8 +13,10 @@ import ctypes
 import http.client
 import json
 import os
+import re
 import secrets
 import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -797,3 +799,437 @@ def activar_virtualizacion_windows() -> dict:
         return {"ok": False, "error": f"No se pudo abrir la consola elevada de Windows (código {rc})."}
     except Exception as exc:
         return {"ok": False, "error": f"Error al ejecutar DISM: {exc}"}
+
+
+# ── ASISTENTE SEGURO DE PARTICIONES (WINDOWS — SYSTEM32 + ENCODEDCOMMAND) ────
+
+_PART_LABEL_RE = re.compile(r"^[A-Za-z0-9 _\-]{1,32}$")
+
+
+def _validar_parametros_particion(
+    modo: str,
+    drive_letter: str = "",
+    disk_number: int | None = None,
+    size_gb: float = 0.0,
+    new_letter: str = "",
+    label: str = "Datos",
+    fs: str = "NTFS",
+    used_letters: set[str] | None = None,
+) -> dict:
+    """Valida estrictamente todos los parámetros antes de construir el script PowerShell."""
+    modo_clean = str(modo or "").strip().lower()
+    if modo_clean not in ("shrink", "unallocated"):
+        return {"ok": False, "error": "Modo de partición inválido (use 'shrink' o 'unallocated')."}
+
+    try:
+        sz = round(float(size_gb), 2)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "El tamaño en GB debe ser un número válido."}
+    if sz < 1.0 or sz > 65536.0:
+        return {"ok": False, "error": "El tamaño de la nueva partición debe estar entre 1 GB y 65536 GB."}
+
+    dl_clean = str(drive_letter or "").strip().upper().rstrip(":\\/")
+    if modo_clean == "shrink":
+        if not re.fullmatch(r"[A-Z]", dl_clean):
+            return {"ok": False, "error": "Selecciona una unidad de origen válida (ej. C, D)."}
+    else:
+        dl_clean = ""
+
+    dn_clean: int | None = None
+    if modo_clean == "unallocated":
+        try:
+            dn_clean = int(disk_number if disk_number is not None else -1)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Número de disco inválido."}
+        if dn_clean < 0 or dn_clean > 64:
+            return {"ok": False, "error": "Número de disco fuera de rango (0–64)."}
+
+    nl_clean = str(new_letter or "").strip().upper().rstrip(":\\/")
+    if nl_clean in ("", "AUTO"):
+        nl_clean = ""
+    else:
+        if not re.fullmatch(r"[D-Z]", nl_clean):
+            return {"ok": False, "error": "La nueva letra debe estar entre D y Z (o Automática)."}
+        if dl_clean and nl_clean == dl_clean:
+            return {"ok": False, "error": "La nueva letra no puede coincidir con la unidad de origen."}
+        if used_letters and nl_clean in {x.upper() for x in used_letters}:
+            return {"ok": False, "error": f"La letra {nl_clean}: ya está en uso por otro volumen."}
+
+    lbl_raw = str(label or "Datos").strip() or "Datos"
+    if not _PART_LABEL_RE.fullmatch(lbl_raw):
+        return {
+            "ok": False,
+            "error": "El nombre de la partición solo admite letras, números, espacios, guiones y _ (máx. 32).",
+        }
+
+    fs_clean = str(fs or "NTFS").strip().upper()
+    if fs_clean == "EXFAT":
+        fs_clean = "exFAT"
+    elif fs_clean != "NTFS":
+        return {"ok": False, "error": "Sistema de archivos inválido (use NTFS o exFAT)."}
+
+    return {
+        "ok": True,
+        "modo": modo_clean,
+        "drive_letter": dl_clean,
+        "disk_number": dn_clean,
+        "size_gb": sz,
+        "new_letter": nl_clean,
+        "label": lbl_raw,
+        "fs": fs_clean,
+    }
+
+
+def _as_list(val) -> list:
+    if val is None:
+        return []
+    return val if isinstance(val, list) else [val]
+
+
+def obtener_esquema_discos_particiones() -> dict:
+    """
+    Lee el mapa real de discos, particiones, volúmenes y espacio sin asignar en Windows
+    (100 % solo lectura, sin requerir elevación UAC).
+    """
+    if sys.platform != "win32":
+        return {
+            "ok": False,
+            "supported": False,
+            "disks": [],
+            "used_letters": [],
+            "free_letters": [],
+            "error": "El asistente de particiones nativo solo está disponible en Windows.",
+        }
+    ps_exe = _resolver_ejecutable_system32("powershell.exe")
+    if not ps_exe:
+        return {
+            "ok": False,
+            "supported": False,
+            "disks": [],
+            "used_letters": [],
+            "free_letters": [],
+            "error": "No se encontró powershell.exe verificado en System32.",
+        }
+
+    script = (
+        "$ProgressPreference = 'SilentlyContinue'\n"
+        "$ErrorActionPreference = 'Stop'\n"
+        "$disks = @(Get-Disk | Sort-Object Number | Select-Object Number, FriendlyName, Size, AllocatedSize, LargestFreeExtent, PartitionStyle, IsBoot, IsSystem)\n"
+        "$parts = @(Get-Partition | Sort-Object DiskNumber, PartitionNumber | Select-Object DiskNumber, PartitionNumber, DriveLetter, Size, Type, IsActive, IsBoot, IsSystem)\n"
+        "$vols = @(Get-Volume | Where-Object { $_.DriveLetter } | Select-Object DriveLetter, FileSystemLabel, FileSystem, Size, SizeRemaining, HealthStatus)\n"
+        "[PSCustomObject]@{ disks=$disks; partitions=$parts; volumes=$vols } | ConvertTo-Json -Depth 4 -Compress\n"
+    )
+    b64 = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    try:
+        proc = subprocess.run(
+            [ps_exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", b64],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=12,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return {
+                "ok": False,
+                "supported": True,
+                "disks": [],
+                "used_letters": [],
+                "free_letters": [],
+                "error": "No se pudo consultar la tabla de particiones de Windows.",
+            }
+        data = json.loads(proc.stdout.strip())
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "supported": True,
+            "disks": [],
+            "used_letters": [],
+            "free_letters": [],
+            "error": "Tiempo de espera agotado al leer los discos de Windows.",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "supported": True,
+            "disks": [],
+            "used_letters": [],
+            "free_letters": [],
+            "error": f"Error leyendo particiones: {exc}",
+        }
+
+    vol_map: dict[str, dict] = {}
+    used_letters: set[str] = set()
+    for v in _as_list(data.get("volumes")):
+        if not isinstance(v, dict):
+            continue
+        dl = str(v.get("DriveLetter") or "").strip().upper()
+        if dl:
+            used_letters.add(dl)
+            vol_map[dl] = v
+
+    parts_by_disk: dict[int, list[dict]] = {}
+    for p in _as_list(data.get("partitions")):
+        if not isinstance(p, dict):
+            continue
+        dn = int(p.get("DiskNumber") or 0)
+        raw_dl = p.get("DriveLetter")
+        dl = str(raw_dl).strip().upper() if raw_dl else ""
+        if dl and dl != "\x00":
+            used_letters.add(dl)
+        else:
+            dl = ""
+
+        size_b = int(p.get("Size") or 0)
+        size_gb = round(size_b / (1024 ** 3), 2)
+        vol = vol_map.get(dl, {}) if dl else {}
+        free_b = int(vol.get("SizeRemaining") or 0)
+        free_gb = round(free_b / (1024 ** 3), 2) if dl else 0.0
+        used_gb = round(max(0.0, size_gb - free_gb), 2) if dl else size_gb
+        fs_name = str(vol.get("FileSystem") or "").strip()
+        p_type = str(p.get("Type") or "Unknown").strip()
+        is_boot = bool(p.get("IsBoot"))
+        is_sys = bool(p.get("IsSystem"))
+        reserve_gb = 20.0 if is_boot or dl == "C" else 5.0
+        can_shrink = bool(
+            dl
+            and fs_name.upper() == "NTFS"
+            and p_type.lower() in ("basic", "ifs")
+            and not is_sys
+            and (free_gb - reserve_gb) >= 1.0
+        )
+        max_shrink_gb = round(max(0.0, free_gb - reserve_gb), 1) if can_shrink else 0.0
+
+        parts_by_disk.setdefault(dn, []).append({
+            "partition_number": int(p.get("PartitionNumber") or 0),
+            "drive_letter": dl,
+            "size_gb": size_gb,
+            "free_gb": free_gb,
+            "used_gb": used_gb,
+            "fs": fs_name,
+            "label": str(vol.get("FileSystemLabel") or "").strip(),
+            "type": p_type,
+            "health": str(vol.get("HealthStatus") or "Healthy").strip(),
+            "is_boot": is_boot,
+            "is_system": is_sys,
+            "can_shrink": can_shrink,
+            "max_shrink_gb": max_shrink_gb,
+        })
+
+    disks_out: list[dict] = []
+    for d in _as_list(data.get("disks")):
+        if not isinstance(d, dict):
+            continue
+        dn = int(d.get("Number") or 0)
+        size_b = int(d.get("Size") or 0)
+        alloc_b = int(d.get("AllocatedSize") or 0)
+        largest_free_b = int(d.get("LargestFreeExtent") or 0)
+        disks_out.append({
+            "number": dn,
+            "name": str(d.get("FriendlyName") or f"Disk {dn}").strip(),
+            "size_gb": round(size_b / (1024 ** 3), 2),
+            "allocated_gb": round(alloc_b / (1024 ** 3), 2),
+            "unallocated_gb": round(largest_free_b / (1024 ** 3), 2),
+            "style": str(d.get("PartitionStyle") or "GPT").strip().upper(),
+            "is_boot": bool(d.get("IsBoot")),
+            "is_system": bool(d.get("IsSystem")),
+            "partitions": parts_by_disk.get(dn, []),
+        })
+
+    free_letters = [chr(c) for c in range(ord("D"), ord("Z") + 1) if chr(c) not in used_letters]
+    return {
+        "ok": True,
+        "supported": True,
+        "disks": disks_out,
+        "used_letters": sorted(used_letters),
+        "free_letters": free_letters,
+    }
+
+
+def _construir_script_particion(params: dict) -> str:
+    """Construye el script PowerShell seguro para ejecutar elevado bajo UAC."""
+    modo = params["modo"]
+    size_mb = int(round(float(params["size_gb"]) * 1024))
+    label_ps = params["label"].replace("'", "''")
+    fs = params["fs"]
+    nl = params["new_letter"]
+    assign_arg = f"-DriveLetter '{nl}'" if nl else "-AssignDriveLetter"
+
+    if modo == "shrink":
+        dl = params["drive_letter"]
+        headroom_gb = 10 if dl == "C" else 2
+        return (
+            "$ErrorActionPreference = 'Stop'\n"
+            f"Write-Host '=== IndiServ Analytica · Asistente de Particiones ===' -ForegroundColor Cyan\n"
+            f"Write-Host 'Operacion: reducir {dl}: y crear nueva particion de {params['size_gb']} GB ({fs}, etiqueta: {label_ps})' -ForegroundColor White\n"
+            "Write-Host ''\n"
+            "try {\n"
+            f"  $part = Get-Partition -DriveLetter '{dl}'\n"
+            f"  $vol = Get-Volume -DriveLetter '{dl}'\n"
+            "  if ($vol.FileSystem -ne 'NTFS') { throw 'Solo se pueden reducir volumenes NTFS de forma segura.' }\n"
+            "  if ($part.Type -notin @('Basic','IFS')) { throw 'La particion seleccionada es de sistema y no se modificara.' }\n"
+            f"  $sup = Get-PartitionSupportedSize -DriveLetter '{dl}'\n"
+            f"  $reqBytes = [int64]{size_mb} * 1MB\n"
+            f"  $minFreeBytes = [int64]{headroom_gb} * 1GB\n"
+            "  $maxShrinkBytes = [int64]$part.Size - [int64]$sup.SizeMin\n"
+            "  if ($reqBytes -gt $maxShrinkBytes) {\n"
+            "    $maxGb = [math]::Round($maxShrinkBytes / 1GB, 2)\n"
+            "    throw ('Espacio reducible insuficiente por archivos inamovibles de Windows. Maximo real disponible: ' + $maxGb + ' GB.')\n"
+            "  }\n"
+            "  $newSourceSize = [int64]$part.Size - $reqBytes\n"
+            "  $usedBytes = [int64]$vol.Size - [int64]$vol.SizeRemaining\n"
+            "  if (($newSourceSize - $usedBytes) -lt $minFreeBytes) {\n"
+            f"    throw 'La operacion dejaria menos de {headroom_gb} GB libres en {dl}:. Reduce el tamano solicitado.'\n"
+            "  }\n"
+            "  $diskBefore = Get-Disk -Number $part.DiskNumber\n"
+            "  $priorFree = [int64]$diskBefore.LargestFreeExtent\n"
+            f"  Write-Host '[1/3] Reduciendo unidad {dl}: ...' -ForegroundColor Yellow\n"
+            f"  Resize-Partition -DriveLetter '{dl}' -Size $newSourceSize\n"
+            "  Start-Sleep -Milliseconds 800\n"
+            "  $diskAfter = Get-Disk -Number $part.DiskNumber\n"
+            "  Write-Host '[2/3] Creando nueva particion...' -ForegroundColor Yellow\n"
+            "  if ($priorFree -lt 16MB) {\n"
+            f"    $newPart = New-Partition -DiskNumber $part.DiskNumber -UseMaximumSize {assign_arg}\n"
+            "  } else {\n"
+            "    $avail = [int64]$diskAfter.LargestFreeExtent\n"
+            "    $alloc = [int64]([math]::Floor(([math]::Min($reqBytes, $avail)) / 1MB) * 1MB)\n"
+            f"    $newPart = New-Partition -DiskNumber $part.DiskNumber -Size $alloc {assign_arg}\n"
+            "  }\n"
+            f"  Write-Host '[3/3] Formateando como {fs} ({label_ps})...' -ForegroundColor Yellow\n"
+            f"  Format-Volume -Partition $newPart -FileSystem '{fs}' -NewFileSystemLabel '{label_ps}' -Confirm:$false | Out-Null\n"
+            "  Write-Host ''\n"
+            "  Write-Host ('LISTO: Particion ' + $newPart.DriveLetter + ': creada correctamente.') -ForegroundColor Green\n"
+            "} catch {\n"
+            "  Write-Host ''\n"
+            "  Write-Host ('ERROR: ' + $_.Exception.Message) -ForegroundColor Red\n"
+            "  Write-Host 'Ningun dato existente fue eliminado.' -ForegroundColor Yellow\n"
+            "}\n"
+            "Write-Host ''\n"
+            "Read-Host 'Presiona Enter para cerrar'\n"
+        )
+
+    dn = int(params["disk_number"])
+    return (
+        "$ErrorActionPreference = 'Stop'\n"
+        "Write-Host '=== IndiServ Analytica · Asistente de Particiones ===' -ForegroundColor Cyan\n"
+        f"Write-Host 'Operacion: crear particion de {params['size_gb']} GB en espacio libre del Disco {dn} ({fs}, etiqueta: {label_ps})' -ForegroundColor White\n"
+        "Write-Host ''\n"
+        "try {\n"
+        f"  $disk = Get-Disk -Number {dn}\n"
+        f"  $reqBytes = [int64]{size_mb} * 1MB\n"
+        "  $avail = [int64]$disk.LargestFreeExtent\n"
+        "  if ($avail -lt 512MB) { throw 'El disco no tiene suficiente espacio sin asignar (minimo 512 MB).' }\n"
+        "  Write-Host '[1/2] Creando nueva particion...' -ForegroundColor Yellow\n"
+        "  if ($reqBytes -ge ($avail * 0.98)) {\n"
+        f"    $newPart = New-Partition -DiskNumber {dn} -UseMaximumSize {assign_arg}\n"
+        "  } else {\n"
+        "    $alloc = [int64]([math]::Floor($reqBytes / 1MB) * 1MB)\n"
+        f"    $newPart = New-Partition -DiskNumber {dn} -Size $alloc {assign_arg}\n"
+        "  }\n"
+        f"  Write-Host '[2/2] Formateando como {fs} ({label_ps})...' -ForegroundColor Yellow\n"
+        f"  Format-Volume -Partition $newPart -FileSystem '{fs}' -NewFileSystemLabel '{label_ps}' -Confirm:$false | Out-Null\n"
+        "  Write-Host ''\n"
+        "  Write-Host ('LISTO: Particion ' + $newPart.DriveLetter + ': creada correctamente.') -ForegroundColor Green\n"
+        "} catch {\n"
+        "  Write-Host ''\n"
+        "  Write-Host ('ERROR: ' + $_.Exception.Message) -ForegroundColor Red\n"
+        "}\n"
+        "Write-Host ''\n"
+        "Read-Host 'Presiona Enter para cerrar'\n"
+    )
+
+
+def crear_particion_windows(
+    modo: str,
+    drive_letter: str = "",
+    disk_number: int | None = None,
+    size_gb: float = 0.0,
+    new_letter: str = "",
+    label: str = "Datos",
+    fs: str = "NTFS",
+) -> dict:
+    """Solicita elevación UAC puntual y crea una partición nueva en Windows de forma segura."""
+    if sys.platform != "win32":
+        return {"ok": False, "error": "La creación de particiones solo está disponible en Windows."}
+
+    layout = obtener_esquema_discos_particiones()
+    used_letters = set(layout.get("used_letters") or []) if layout.get("ok") else set()
+    val = _validar_parametros_particion(
+        modo=modo,
+        drive_letter=drive_letter,
+        disk_number=disk_number,
+        size_gb=size_gb,
+        new_letter=new_letter,
+        label=label,
+        fs=fs,
+        used_letters=used_letters,
+    )
+    if not val.get("ok"):
+        return val
+
+    if layout.get("ok") and val["modo"] == "shrink":
+        encontrada = None
+        for d in layout.get("disks", []):
+            for p in d.get("partitions", []):
+                if p.get("drive_letter") == val["drive_letter"]:
+                    encontrada = p
+                    break
+        if not encontrada:
+            return {"ok": False, "error": f"No se encontró la unidad {val['drive_letter']}:."}
+        if not encontrada.get("can_shrink"):
+            return {
+                "ok": False,
+                "error": f"La unidad {val['drive_letter']}: no tiene suficiente espacio NTFS seguro para reducir.",
+            }
+        if val["size_gb"] > float(encontrada.get("max_shrink_gb") or 0) + 0.5:
+            return {
+                "ok": False,
+                "error": f"Tamaño superior al margen seguro estimado ({encontrada.get('max_shrink_gb')} GB).",
+            }
+
+    if layout.get("ok") and val["modo"] == "unallocated":
+        disco = next((d for d in layout.get("disks", []) if int(d.get("number", -1)) == val["disk_number"]), None)
+        if not disco:
+            return {"ok": False, "error": f"No se encontró el Disco {val['disk_number']}."}
+        if val["size_gb"] > float(disco.get("unallocated_gb") or 0) + 0.1:
+            return {
+                "ok": False,
+                "error": f"El Disco {val['disk_number']} solo tiene {disco.get('unallocated_gb')} GB sin asignar.",
+            }
+
+    ps_exe = _resolver_ejecutable_system32("powershell.exe")
+    if not ps_exe:
+        return {"ok": False, "error": "No se encontró powershell.exe verificado en System32."}
+
+    script = _construir_script_particion(val)
+    b64 = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    params = f"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {b64}"
+    try:
+        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", ps_exe, params, None, 1))
+        if rc > 32:
+            return {"ok": True, "launched": True}
+        if rc == 5:
+            return {"ok": False, "error": "Permiso de Administrador cancelado por el usuario (UAC)."}
+        return {"ok": False, "error": f"No se pudo abrir la consola elevada de Windows (código {rc})."}
+    except Exception as exc:
+        return {"ok": False, "error": f"Error al iniciar asistente de particiones: {exc}"}
+
+
+def abrir_administrador_discos_windows() -> dict:
+    """Abre la consola oficial Administración de Discos (diskmgmt.msc) verificada en System32."""
+    if sys.platform != "win32":
+        return {"ok": False, "error": "diskmgmt.msc solo está disponible en Windows."}
+    mmc_exe = _resolver_ejecutable_system32("mmc.exe")
+    msc_path = _resolver_ejecutable_system32("diskmgmt.msc")
+    if not mmc_exe or not msc_path:
+        return {"ok": False, "error": "No se encontraron mmc.exe o diskmgmt.msc verificados en System32."}
+    try:
+        rc = int(ctypes.windll.shell32.ShellExecuteW(None, "runas", mmc_exe, f'"{msc_path}"', None, 1))
+        if rc > 32:
+            return {"ok": True}
+        if rc == 5:
+            return {"ok": False, "error": "Permiso de Administrador cancelado por el usuario (UAC)."}
+        return {"ok": False, "error": f"No se pudo abrir Administración de Discos (código {rc})."}
+    except Exception as exc:
+        return {"ok": False, "error": f"Error al abrir diskmgmt.msc: {exc}"}

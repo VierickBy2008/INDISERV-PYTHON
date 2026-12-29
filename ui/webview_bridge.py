@@ -47,13 +47,16 @@ from core.diagnostico import (
 from core.hardware import LectorHardware, _inferir_refrigeracion, calcular_health_score
 from core.legal import POLITICA_PRIVACIDAD_TEXTO, VERSION_POLITICA
 from core.mantenimiento import (
+    abrir_administrador_discos_windows,
     activar_virtualizacion_windows,
     benchmark_disco_rapido,
     benchmark_internet_rapido,
+    crear_particion_windows,
     detectar_entorno_bios,
     escanear_temporales_seguros,
     limpiar_temporales_seguros,
     obtener_advertencias_bios,
+    obtener_esquema_discos_particiones,
     reiniciar_a_bios_uefi,
 )
 from core.os_chrome import (
@@ -1084,6 +1087,25 @@ class IndiServBridge:
 
     def run_disk_benchmark(self) -> dict:
         return _json_safe(benchmark_disco_rapido(tamano_mb=32))
+
+    def disk_get_partition_layout(self) -> dict:
+        return _json_safe(obtener_esquema_discos_particiones())
+
+    def disk_create_partition(self, payload: dict) -> dict:
+        if not isinstance(payload, dict):
+            return {"ok": False, "error": "Parámetros de partición inválidos."}
+        return _json_safe(crear_particion_windows(
+            modo=str(payload.get("modo") or "shrink"),
+            drive_letter=str(payload.get("drive_letter") or ""),
+            disk_number=payload.get("disk_number"),
+            size_gb=payload.get("size_gb", 0),
+            new_letter=str(payload.get("new_letter") or ""),
+            label=str(payload.get("label") or "Datos"),
+            fs=str(payload.get("fs") or "NTFS"),
+        ))
+
+    def disk_open_diskmgmt(self) -> dict:
+        return _json_safe(abrir_administrador_discos_windows())
 
     def run_dism_check(self) -> dict:
         return _json_safe(verificar_integridad_windows())

@@ -776,7 +776,7 @@ export default function App() {
                 )}
                 {view === "CPU / RAM" && <CpuRamView hwState={hwState} live={live} />}
                 {view === "Gráficos" && <GpuView hwState={hwState} />}
-                {view === "Discos" && <DisksView hwState={hwState} />}
+                {view === "Discos" && <DisksView hwState={hwState} pushToast={pushToast} />}
                 {view === "Red" && (
                   <NetworkView
                     hwState={hwState}

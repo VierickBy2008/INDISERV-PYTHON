@@ -20,6 +20,8 @@ import {
   BatteryCharging,
   Flag,
   ArrowLeftRight,
+  ExternalLink,
+  Plus,
 } from "lucide-react";
 import { callApi, subscribeEvent } from "../lib/bridge";
 import { useI18n } from "../i18n/context";
@@ -662,93 +664,538 @@ export function GpuView({ hwState }) {
   );
 }
 
-export function DisksView({ hwState }) {
+export function DisksView({ hwState, pushToast }) {
   const { t } = useI18n();
   const hw = hwState?.hw || {};
   const fisicos = hw.discos_fisicos || [];
   const partics = hw.particiones || [];
   const smartList = hw.smart_info?.discos || [];
 
+  const [layout, setLayout] = useState(null);
+  const [loadingLayout, setLoadingLayout] = useState(true);
+  const [wizardMode, setWizardMode] = useState("shrink");
+  const [sourceDrive, setSourceDrive] = useState("");
+  const [sourceDisk, setSourceDisk] = useState(0);
+  const [newSizeGb, setNewSizeGb] = useState(20);
+  const [label, setLabel] = useState("Datos");
+  const [newLetter, setNewLetter] = useState("AUTO");
+  const [fsType, setFsType] = useState("NTFS");
+  const [confirmed, setConfirmed] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  async function refreshLayout() {
+    setLoadingLayout(true);
+    setFormError("");
+    const res = await callApi("disk_get_partition_layout");
+    setLoadingLayout(false);
+    setLayout(res || { ok: false, supported: false, disks: [], free_letters: [] });
+    if (res?.ok && Array.isArray(res.disks)) {
+      const shrinkList = [];
+      const freeDisks = [];
+      for (const d of res.disks) {
+        if (Number(d.unallocated_gb || 0) >= 0.5) freeDisks.push(d);
+        for (const p of d.partitions || []) {
+          if (p.can_shrink) shrinkList.push(p);
+        }
+      }
+      if (shrinkList.length > 0 && !shrinkList.some((p) => p.drive_letter === sourceDrive)) {
+        const first = shrinkList[0];
+        setSourceDrive(first.drive_letter);
+        const defSz = Math.max(1, Math.min(20, Math.floor(Number(first.max_shrink_gb || 1))));
+        setNewSizeGb(defSz);
+      }
+      if (freeDisks.length > 0) {
+        setSourceDisk(Number(freeDisks[0].number || 0));
+      }
+    }
+  }
+
+  useEffect(() => {
+    refreshLayout();
+  }, []);
+
+  const shrinkableParts = useMemo(() => {
+    const arr = [];
+    for (const d of layout?.disks || []) {
+      for (const p of d.partitions || []) {
+        if (p.can_shrink) arr.push({ ...p, diskNumber: d.number, diskName: d.name });
+      }
+    }
+    return arr;
+  }, [layout]);
+
+  const disksWithFree = useMemo(
+    () => (layout?.disks || []).filter((d) => Number(d.unallocated_gb || 0) >= 0.5),
+    [layout]
+  );
+
+  const selectedPart = shrinkableParts.find((p) => p.drive_letter === sourceDrive) || shrinkableParts[0] || null;
+  const selectedDisk = disksWithFree.find((d) => Number(d.number) === Number(sourceDisk)) || disksWithFree[0] || null;
+  const maxAllowedGb =
+    wizardMode === "shrink"
+      ? Number(selectedPart?.max_shrink_gb || 0)
+      : Number(selectedDisk?.unallocated_gb || 0);
+  const clampedSizeGb = maxAllowedGb >= 1 ? Math.max(1, Math.min(Number(newSizeGb || 1), maxAllowedGb)) : 0;
+
+  async function handleCreatePartition() {
+    setFormError("");
+    if (clampedSizeGb < 1 || maxAllowedGb < 1) {
+      setFormError(t("part.errInvalid"));
+      return;
+    }
+    const cleanLabel = String(label || "Datos").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "Datos";
+    setCreating(true);
+    const res = await callApi("disk_create_partition", {
+      modo: wizardMode,
+      drive_letter: wizardMode === "shrink" ? selectedPart?.drive_letter || "" : "",
+      disk_number: wizardMode === "unallocated" ? selectedDisk?.number : null,
+      size_gb: Number(clampedSizeGb.toFixed(1)),
+      new_letter: newLetter === "AUTO" ? "" : newLetter,
+      label: cleanLabel.slice(0, 32),
+      fs: fsType,
+    });
+    setCreating(false);
+    if (res?.ok) {
+      setConfirmed(false);
+      pushToast?.(t("part.launched"), "ok");
+    } else {
+      setFormError(res?.error || t("part.errInvalid"));
+    }
+  }
+
+  async function handleOpenDiskMgmt() {
+    const res = await callApi("disk_open_diskmgmt");
+    if (res?.ok) pushToast?.(t("part.winOpened"), "info");
+    else if (res?.error) pushToast?.(res.error, "warn");
+  }
+
+  const presets = [10, 20, 50, 100].filter((gb) => gb <= Math.floor(maxAllowedGb));
+
   return (
-    <div className="grid grid-cols-12 gap-4">
-      <Card className="col-span-5">
-        <SectionHeading title={t("tel.dskT")} badge={<Badge tone="info">{t("tel.dskUnit", { n: fisicos.length })}</Badge>} />
-        <div className="space-y-2.5">
-          {fisicos.length === 0 ? (
-            <div className="text-[12px] text-[var(--text-dim)] p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-              {t("tel.dskLoad")}
-            </div>
-          ) : (
-            fisicos.map((d, idx) => {
-              const modLow = String(d.modelo || "").toLowerCase();
-              const sm =
-                smartList.find(
-                  (x) =>
-                    x &&
-                    typeof x === "object" &&
-                    modLow &&
-                    (modLow.slice(0, 12).includes(String(x.modelo || "").toLowerCase().slice(0, 12)) ||
-                      String(x.modelo || "").toLowerCase().includes(modLow.slice(0, 12)))
-                ) || smartList[idx];
-              const isSsd = /SSD|NVME/i.test(String(d.tipo || ""));
-              const saludS = String(sm?.salud || "Healthy");
-              const errIo = Number(sm?.errores_io || 0);
-              const smColor =
-                saludS.toLowerCase() === "unhealthy" || sm?.predict_fail
-                  ? "text-[var(--err)]"
-                  : saludS.toLowerCase() === "warning" || errIo > 0
-                  ? "text-[var(--warn)]"
-                  : "text-[var(--ok)]";
-              return (
-                <div key={idx} className="p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[12.5px] truncate">{d.modelo || "Disco"}</span>
-                    <Badge tone={isSsd ? "ok" : "warn"}>{d.tipo || "Disco"}</Badge>
-                  </div>
-                  <div className="text-[11.5px] text-[var(--text-sec)] font-mono-tabular">
-                    {t("tel.dskInt")}: {d.interfaz || "?"} · {t("tel.dskCap")}: {d.capacidad_gb || "?"} GB
-                  </div>
-                  {sm && (
-                    <div className={`text-[11px] font-mono-tabular ${smColor}`}>
-                      S.M.A.R.T.: {saludS}
-                      {sm.vida_restante_pct != null ? ` · ${t("tel.dskLife")}: ${sm.vida_restante_pct}%` : ""}
-                      {sm.temp_c != null ? ` · Temp: ${sm.temp_c}°C` : ""}
-                      {sm.horas != null ? ` · ${t("tel.dskHrs")}: ${sm.horas} h` : ""}
-                      {errIo > 0 ? ` · I/O Err: ${errIo}` : ""}
+    <div className="space-y-4">
+      <div className="grid grid-cols-12 gap-4">
+        <Card className="col-span-5">
+          <SectionHeading title={t("tel.dskT")} badge={<Badge tone="info">{t("tel.dskUnit", { n: fisicos.length })}</Badge>} />
+          <div className="space-y-2.5">
+            {fisicos.length === 0 ? (
+              <div className="text-[12px] text-[var(--text-dim)] p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
+                {t("tel.dskLoad")}
+              </div>
+            ) : (
+              fisicos.map((d, idx) => {
+                const modLow = String(d.modelo || "").toLowerCase();
+                const sm =
+                  smartList.find(
+                    (x) =>
+                      x &&
+                      typeof x === "object" &&
+                      modLow &&
+                      (modLow.slice(0, 12).includes(String(x.modelo || "").toLowerCase().slice(0, 12)) ||
+                        String(x.modelo || "").toLowerCase().includes(modLow.slice(0, 12)))
+                  ) || smartList[idx];
+                const isSsd = /SSD|NVME/i.test(String(d.tipo || ""));
+                const saludS = String(sm?.salud || "Healthy");
+                const errIo = Number(sm?.errores_io || 0);
+                const smColor =
+                  saludS.toLowerCase() === "unhealthy" || sm?.predict_fail
+                    ? "text-[var(--err)]"
+                    : saludS.toLowerCase() === "warning" || errIo > 0
+                    ? "text-[var(--warn)]"
+                    : "text-[var(--ok)]";
+                return (
+                  <div key={idx} className="p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[12.5px] truncate">{d.modelo || "Disco"}</span>
+                      <Badge tone={isSsd ? "ok" : "warn"}>{d.tipo || "Disco"}</Badge>
                     </div>
-                  )}
+                    <div className="text-[11.5px] text-[var(--text-sec)] font-mono-tabular">
+                      {t("tel.dskInt")}: {d.interfaz || "?"} · {t("tel.dskCap")}: {d.capacidad_gb || "?"} GB
+                    </div>
+                    {sm && (
+                      <div className={`text-[11px] font-mono-tabular ${smColor}`}>
+                        S.M.A.R.T.: {saludS}
+                        {sm.vida_restante_pct != null ? ` · ${t("tel.dskLife")}: ${sm.vida_restante_pct}%` : ""}
+                        {sm.temp_c != null ? ` · Temp: ${sm.temp_c}°C` : ""}
+                        {sm.horas != null ? ` · ${t("tel.dskHrs")}: ${sm.horas} h` : ""}
+                        {errIo > 0 ? ` · I/O Err: ${errIo}` : ""}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </Card>
+
+        <Card className="col-span-7">
+          <SectionHeading title={t("tel.ptT")} badge={<Badge tone="ok">{partics.length}</Badge>} />
+          <div className="space-y-3">
+            {partics.map((p, idx) => {
+              const uso = Number(p.uso_pct ?? p.porcentaje ?? 0);
+              const tone = uso >= 90 ? "err" : uso >= 80 ? "warn" : "ok";
+              return (
+                <div key={idx} className="p-3.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[13px]">
+                      {p.letra || p.dispositivo || "?"} ({p.fs || "NTFS"})
+                    </span>
+                    <Badge tone={tone}>{uso >= 90 ? t("tel.ptSat") : uso >= 80 ? t("tel.ptHigh") : t("tel.ptOk")}</Badge>
+                  </div>
+                  <MeterBar
+                    label={t("tel.usedOf", { u: p.usado_gb, t: p.total_gb })}
+                    pct={uso}
+                    rightText={t("tel.freeLbl", { f: p.libre_gb, p: uso.toFixed(1) })}
+                    warn={80}
+                    err={90}
+                  />
                 </div>
               );
-            })
-          )}
-        </div>
-      </Card>
+            })}
+          </div>
+        </Card>
+      </div>
 
-      <Card className="col-span-7">
-        <SectionHeading title={t("tel.ptT")} badge={<Badge tone="ok">{partics.length}</Badge>} />
-        <div className="space-y-3">
-          {partics.map((p, idx) => {
-            const uso = Number(p.uso_pct ?? p.porcentaje ?? 0);
-            const tone = uso >= 90 ? "err" : uso >= 80 ? "warn" : "ok";
-            return (
-              <div key={idx} className="p-3.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[13px]">
-                    {p.letra || p.dispositivo || "?"} ({p.fs || "NTFS"})
-                  </span>
-                  <Badge tone={tone}>{uso >= 90 ? t("tel.ptSat") : uso >= 80 ? t("tel.ptHigh") : t("tel.ptOk")}</Badge>
-                </div>
-                <MeterBar
-                  label={t("tel.usedOf", { u: p.usado_gb, t: p.total_gb })}
-                  pct={uso}
-                  rightText={t("tel.freeLbl", { f: p.libre_gb, p: uso.toFixed(1) })}
-                  warn={80}
-                  err={90}
-                />
+      {/* Asistente seguro de particiones (Windows) */}
+      <Card className="space-y-4">
+        <SectionHeading
+          title={t("part.title")}
+          subtitle={t("part.sub")}
+          badge={<Badge tone="info">Windows · UAC</Badge>}
+          right={
+            <div className="flex items-center gap-2">
+              <Button size="xs" variant="surface" onClick={refreshLayout} disabled={loadingLayout}>
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingLayout ? "animate-spin" : ""}`} /> {t("common.refresh")}
+              </Button>
+              <Button size="xs" variant="surface" onClick={handleOpenDiskMgmt}>
+                <ExternalLink className="w-3.5 h-3.5" /> {t("part.openWin")}
+              </Button>
+            </div>
+          }
+        />
+
+        {loadingLayout ? (
+          <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[12px] text-[var(--text-dim)]">
+            {t("part.loading")}
+          </div>
+        ) : !layout?.supported ? (
+          <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[12px] text-[var(--text-dim)]">
+            {t("part.unsupported")}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Mapa visual de discos y particiones */}
+            <div className="space-y-3">
+              {(layout.disks || []).map((disk) => {
+                const total = Math.max(1, Number(disk.size_gb || 1));
+                const unalloc = Number(disk.unallocated_gb || 0);
+                return (
+                  <div key={disk.number} className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <div className="flex items-center gap-2 font-semibold text-[var(--text)]">
+                        <HardDrive className="w-4 h-4 text-[var(--accent)]" />
+                        <span>Disco {disk.number} · {disk.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[var(--text-sec)]">
+                        <Badge tone="neutral">{disk.style}</Badge>
+                        <span>{disk.size_gb.toFixed(1)} GB</span>
+                        {unalloc >= 0.5 && (
+                          <Badge tone="ok">{t("part.unallocMeta", { gb: unalloc.toFixed(1) })}</Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex w-full h-9 rounded-lg overflow-hidden border border-[var(--border-strong)] bg-[var(--card)] gap-[2px] p-[2px]">
+                      {(disk.partitions || []).map((p) => {
+                        const pct = Math.max(5, (Number(p.size_gb || 0) / total) * 100);
+                        const hasLetter = Boolean(p.drive_letter);
+                        const isSel = wizardMode === "shrink" && hasLetter && p.drive_letter === selectedPart?.drive_letter;
+                        const bgClass = !hasLetter
+                          ? "bg-slate-600/40 text-slate-300"
+                          : p.can_shrink
+                          ? isSel
+                            ? "bg-[var(--accent)] text-[#04121a] font-bold"
+                            : "bg-sky-500/25 text-[var(--text)] hover:bg-sky-500/40 cursor-pointer"
+                          : "bg-amber-500/25 text-[var(--text)]";
+                        return (
+                          <button
+                            key={p.partition_number}
+                            type="button"
+                            disabled={!p.can_shrink}
+                            onClick={() => {
+                              if (p.can_shrink) {
+                                setWizardMode("shrink");
+                                setSourceDrive(p.drive_letter);
+                                setNewSizeGb(Math.max(1, Math.min(20, Math.floor(Number(p.max_shrink_gb || 1)))));
+                                setFormError("");
+                              }
+                            }}
+                            style={{ flexGrow: pct, flexBasis: 0 }}
+                            title={
+                              hasLetter
+                                ? `${p.drive_letter}: ${p.size_gb.toFixed(1)} GB (${p.fs || "?"}) — ${p.free_gb.toFixed(1)} GB`
+                                : `${t("part.system")} (${p.type}) · ${p.size_gb.toFixed(2)} GB`
+                            }
+                            className={`h-full rounded-[5px] px-1.5 text-[10.5px] font-mono-tabular flex items-center justify-center truncate transition-colors ${bgClass}`}
+                          >
+                            {hasLetter ? `${p.drive_letter}: ${Math.round(p.size_gb)}G` : p.size_gb >= 1 ? `${p.type.slice(0, 4)}` : ""}
+                          </button>
+                        );
+                      })}
+                      {unalloc >= 0.5 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWizardMode("unallocated");
+                            setSourceDisk(disk.number);
+                            setNewSizeGb(Math.max(1, Math.floor(unalloc)));
+                            setFormError("");
+                          }}
+                          style={{ flexGrow: Math.max(8, (unalloc / total) * 100), flexBasis: 0 }}
+                          className={`h-full rounded-[5px] px-2 text-[10.5px] font-mono-tabular flex items-center justify-center truncate border border-dashed cursor-pointer ${
+                            wizardMode === "unallocated" && Number(selectedDisk?.number) === Number(disk.number)
+                              ? "border-emerald-400 bg-emerald-500/30 text-[var(--ok)] font-bold"
+                              : "border-emerald-500/50 bg-emerald-500/15 text-[var(--ok)]"
+                          }`}
+                        >
+                          + {unalloc.toFixed(1)}G
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Selector de modo */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => { setWizardMode("shrink"); setFormError(""); }}
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer transition-colors ${
+                  wizardMode === "shrink"
+                    ? "bg-[var(--accent)] text-[#04121a] border-[var(--accent)]"
+                    : "bg-[var(--surface)] text-[var(--text-sec)] border-[var(--border-strong)] hover:text-[var(--text)]"
+                }`}
+              >
+                {t("part.tabShrink")}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setWizardMode("unallocated"); setFormError(""); }}
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer transition-colors ${
+                  wizardMode === "unallocated"
+                    ? "bg-[var(--accent)] text-[#04121a] border-[var(--accent)]"
+                    : "bg-[var(--surface)] text-[var(--text-sec)] border-[var(--border-strong)] hover:text-[var(--text)]"
+                }`}
+              >
+                {t("part.tabFree")} {disksWithFree.length > 0 ? `(${disksWithFree.length})` : ""}
+              </button>
+            </div>
+
+            {wizardMode === "shrink" && shrinkableParts.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-[var(--warn-soft)] border border-[var(--warn)]/35 text-[12px] text-[var(--warn)]">
+                {t("part.noShrink")}
               </div>
-            );
-          })}
-        </div>
+            ) : wizardMode === "unallocated" && disksWithFree.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[12px] text-[var(--text-dim)]">
+                {t("part.noFree")}
+              </div>
+            ) : (
+              <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  {wizardMode === "shrink" ? (
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("part.srcDrive")}</label>
+                      <select
+                        value={selectedPart?.drive_letter || ""}
+                        onChange={(e) => {
+                          const dl = e.target.value;
+                          setSourceDrive(dl);
+                          const hit = shrinkableParts.find((p) => p.drive_letter === dl);
+                          if (hit) setNewSizeGb(Math.max(1, Math.min(20, Math.floor(Number(hit.max_shrink_gb || 1)))));
+                        }}
+                        className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                      >
+                        {shrinkableParts.map((p) => (
+                          <option key={p.drive_letter} value={p.drive_letter}>
+                            {p.drive_letter}: ({p.size_gb.toFixed(0)} GB)
+                          </option>
+                        ))}
+                      </select>
+                      {selectedPart && (
+                        <div className="text-[10.5px] text-[var(--text-dim)] mt-1 font-mono-tabular">
+                          {t("part.freeMeta", { free: selectedPart.free_gb.toFixed(1), max: selectedPart.max_shrink_gb.toFixed(1) })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("part.srcDisk")}</label>
+                      <select
+                        value={selectedDisk?.number ?? 0}
+                        onChange={(e) => {
+                          const dn = Number(e.target.value);
+                          setSourceDisk(dn);
+                          const hit = disksWithFree.find((d) => Number(d.number) === dn);
+                          if (hit) setNewSizeGb(Math.max(1, Math.floor(Number(hit.unallocated_gb || 1))));
+                        }}
+                        className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                      >
+                        {disksWithFree.map((d) => (
+                          <option key={d.number} value={d.number}>
+                            Disco {d.number} ({d.unallocated_gb.toFixed(1)} GB)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("part.label")}</label>
+                    <input
+                      value={label}
+                      maxLength={32}
+                      onChange={(e) => setLabel(e.target.value)}
+                      placeholder="Datos"
+                      className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("part.letter")}</label>
+                    <select
+                      value={newLetter}
+                      onChange={(e) => setNewLetter(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                    >
+                      <option value="AUTO">{t("part.letterAuto")}</option>
+                      {(layout?.free_letters || []).map((lt) => (
+                        <option key={lt} value={lt}>{lt}:</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-[var(--text-dim)] mb-1">{t("part.fs")}</label>
+                    <select
+                      value={fsType}
+                      onChange={(e) => setFsType(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] text-[12.5px] text-[var(--text)]"
+                    >
+                      <option value="NTFS">NTFS</option>
+                      <option value="exFAT">exFAT</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Control de tamaño con barra deslizante y accesos rápidos */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-[12px] font-semibold text-[var(--text)]">{t("part.newSize")}</label>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {presets.map((gb) => (
+                        <button
+                          key={gb}
+                          type="button"
+                          onClick={() => setNewSizeGb(gb)}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-mono-tabular border cursor-pointer ${
+                            Math.round(clampedSizeGb) === gb
+                              ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/50"
+                              : "bg-[var(--card)] text-[var(--text-sec)] border-[var(--border)]"
+                          }`}
+                        >
+                          {gb} GB
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setNewSizeGb(Math.max(1, Math.floor(maxAllowedGb)))}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold border border-[var(--border)] bg-[var(--card)] text-[var(--accent)] cursor-pointer"
+                      >
+                        {t("part.maxBtn")} ({Math.floor(maxAllowedGb)} GB)
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={1}
+                      max={Math.max(1, Math.floor(maxAllowedGb))}
+                      step={1}
+                      value={clampedSizeGb || 1}
+                      onChange={(e) => setNewSizeGb(Number(e.target.value))}
+                      className="flex-1 accent-[var(--accent)] cursor-pointer"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.max(1, Math.floor(maxAllowedGb))}
+                      step={1}
+                      value={clampedSizeGb || 1}
+                      onChange={(e) => setNewSizeGb(Number(e.target.value) || 1)}
+                      className="w-24 h-8.5 px-2.5 rounded-lg bg-[var(--card)] border border-[var(--border-strong)] font-mono-tabular text-[12.5px] text-center text-[var(--text)]"
+                    />
+                  </div>
+                </div>
+
+                {/* Vista previa Antes -> Después */}
+                {wizardMode === "shrink" && selectedPart && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--text-sec)]">{t("part.preview")}</div>
+                    <div className="flex h-8 rounded-lg overflow-hidden border border-[var(--border)] gap-[2px] p-[2px] bg-[var(--card)] text-[11px] font-mono-tabular">
+                      <div
+                        style={{ flexGrow: Math.max(1, selectedPart.size_gb - clampedSizeGb), flexBasis: 0 }}
+                        className="rounded-[4px] bg-sky-500/25 text-[var(--text)] flex items-center justify-center truncate px-2"
+                      >
+                        {t("part.afterOld", { drive: selectedPart.drive_letter })} {(selectedPart.size_gb - clampedSizeGb).toFixed(1)} GB
+                      </div>
+                      <div
+                        style={{ flexGrow: Math.max(1, clampedSizeGb), flexBasis: 0 }}
+                        className="rounded-[4px] bg-emerald-500/35 text-[var(--ok)] font-bold flex items-center justify-center truncate px-2"
+                      >
+                        {t("part.afterNew")}: {clampedSizeGb.toFixed(1)} GB ({newLetter === "AUTO" ? "Auto" : `${newLetter}:`})
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-3 rounded-lg bg-[var(--warn-soft)] border border-[var(--warn)]/35 text-[11.5px] text-[var(--warn)] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{t("part.warn")}</span>
+                </div>
+
+                <label className="flex items-start gap-2 text-[12px] text-[var(--text-sec)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={confirmed}
+                    onChange={(e) => setConfirmed(e.target.checked)}
+                    className="mt-0.5 accent-[var(--accent)]"
+                  />
+                  <span>{t("part.confirm")}</span>
+                </label>
+
+                {formError && (
+                  <div className="p-2.5 rounded-lg bg-[var(--err-soft)] border border-[var(--err)]/40 text-[12px] text-[var(--err)]">
+                    {formError}
+                  </div>
+                )}
+
+                <div className="flex justify-end">
+                  <Button
+                    variant="primary"
+                    size="md"
+                    disabled={!confirmed || creating || clampedSizeGb < 1}
+                    onClick={handleCreatePartition}
+                  >
+                    <Plus className="w-4 h-4" />
+                    {creating ? t("part.creating") : t("part.createBtn")}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Card>
     </div>
   );

@@ -701,6 +701,97 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
                 finally:
                     b._live_stop.set()
 
+    def test_partition_wizard_validation_and_uac_safety(self):
+        import ctypes
+        import sys
+        from unittest import mock
+        from core.mantenimiento import (
+            _construir_script_particion,
+            _validar_parametros_particion,
+            abrir_administrador_discos_windows,
+            crear_particion_windows,
+            obtener_esquema_discos_particiones,
+        )
+
+        # Validaciones estrictas anti-inyección y límites
+        self.assertFalse(_validar_parametros_particion("delete", "C", None, 20)["ok"])
+        self.assertFalse(_validar_parametros_particion("shrink", "C; rm -rf", None, 20)["ok"])
+        self.assertFalse(_validar_parametros_particion("shrink", "C", None, 0.5)["ok"])
+        self.assertFalse(_validar_parametros_particion("shrink", "C", None, 20, new_letter="C")["ok"])
+        self.assertFalse(_validar_parametros_particion("shrink", "C", None, 20, new_letter="D", used_letters={"C", "D"})["ok"])
+        self.assertFalse(_validar_parametros_particion("shrink", "C", None, 20, label="Datos'; calc.exe") ["ok"])
+        self.assertFalse(_validar_parametros_particion("shrink", "C", None, 20, fs="FAT32")["ok"])
+        self.assertFalse(_validar_parametros_particion("unallocated", "", -1, 10)["ok"])
+
+        v_ok = _validar_parametros_particion(
+            "shrink", "c:", None, 25.5, new_letter="E", label="Datos_PRO 1", fs="exfat", used_letters={"C"}
+        )
+        self.assertTrue(v_ok["ok"])
+        self.assertEqual(v_ok["drive_letter"], "C")
+        self.assertEqual(v_ok["new_letter"], "E")
+        self.assertEqual(v_ok["fs"], "exFAT")
+        scr = _construir_script_particion(v_ok)
+        self.assertIn("Resize-Partition -DriveLetter 'C'", scr)
+        self.assertIn("-DriveLetter 'E'", scr)
+        self.assertIn("-FileSystem 'exFAT'", scr)
+
+        if sys.platform == "win32":
+            layout = obtener_esquema_discos_particiones()
+            self.assertTrue(layout["ok"])
+            self.assertTrue(layout["supported"])
+            self.assertGreaterEqual(len(layout["disks"]), 1)
+
+            fake_layout = {
+                "ok": True,
+                "supported": True,
+                "disks": [{
+                    "number": 0,
+                    "name": "Test NVMe",
+                    "size_gb": 500.0,
+                    "unallocated_gb": 30.0,
+                    "style": "GPT",
+                    "partitions": [{
+                        "partition_number": 3,
+                        "drive_letter": "C",
+                        "size_gb": 470.0,
+                        "free_gb": 120.0,
+                        "used_gb": 350.0,
+                        "fs": "NTFS",
+                        "type": "Basic",
+                        "can_shrink": True,
+                        "max_shrink_gb": 100.0,
+                    }],
+                }],
+                "used_letters": ["C"],
+                "free_letters": ["D", "E", "F"],
+            }
+            with mock.patch("core.mantenimiento.obtener_esquema_discos_particiones", return_value=fake_layout), \
+                 mock.patch.object(ctypes.windll.shell32, "ShellExecuteW", return_value=42) as m_sh:
+                r_bad = crear_particion_windows("shrink", "C", None, 150.0, "D", "Datos", "NTFS")
+                self.assertFalse(r_bad["ok"])
+                m_sh.assert_not_called()
+
+                r_ok = crear_particion_windows("shrink", "C", None, 20.0, "D", "Datos", "NTFS")
+                self.assertTrue(r_ok["ok"])
+                self.assertIn("system32", m_sh.call_args[0][2].lower())
+                self.assertIn("-EncodedCommand ", m_sh.call_args[0][3])
+
+                r_ua = crear_particion_windows("unallocated", "", 0, 20.0, "E", "Backup", "exFAT")
+                self.assertTrue(r_ua["ok"])
+                self.assertIn("-EncodedCommand ", m_sh.call_args[0][3])
+
+                r_msc = abrir_administrador_discos_windows()
+                self.assertTrue(r_msc["ok"])
+                self.assertIn("mmc.exe", m_sh.call_args[0][2].lower())
+                self.assertIn("diskmgmt.msc", m_sh.call_args[0][3].lower())
+
+            # Contrato IPC del bridge
+            b = IndiServBridge()
+            try:
+                self.assertFalse(b.disk_create_partition("invalid")["ok"])
+            finally:
+                b._live_stop.set()
+
 
 if __name__ == "__main__":
     unittest.main()
