@@ -86,6 +86,42 @@
   --font-mono: "JetBrains Mono", "Cascadia Mono", monospace;
 }
 
+/* ── MODO CLARO (Windows / macOS / Linux) ─────────────────────────────────── */
+[data-color-mode="light"],
+[data-color-mode="light"][data-os="windows"],
+[data-color-mode="light"][data-os="macos"],
+[data-color-mode="light"][data-os="linux"] {
+  --bg: #f1f5f9;
+  --rail: #e8eef5;
+  --header: #ffffff;
+  --surface: #f8fafc;
+  --card: #ffffff;
+  --card-alt: #e2e8f0;
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.2);
+  --text: #0f172a;
+  --text-sec: #334155;
+  --text-dim: #64748b;
+  --accent: #0284c7;
+  --accent-soft: rgba(2, 132, 199, 0.12);
+  --ok: #15803d;
+  --ok-soft: rgba(21, 128, 61, 0.11);
+  --warn: #b45309;
+  --warn-soft: rgba(180, 83, 9, 0.12);
+  --err: #b91c1c;
+  --err-soft: rgba(185, 28, 28, 0.11);
+  --violet: #6d28d9;
+  --violet-soft: rgba(109, 40, 217, 0.11);
+}
+
+[data-color-mode="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+}
+
+[data-color-mode="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.34);
+}
+
 html,
 body,
 #root {

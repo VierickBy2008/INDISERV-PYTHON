@@ -210,6 +210,7 @@ class IndiServBridge:
         # Arranque estrictamente en el SO nativo (nunca aplica tema pago sin validar owned_items)
         self._active_theme: str = self._native_os
         self._language: str = self._cargar_idioma_guardado()
+        self._color_mode: str = self._cargar_color_mode_guardado()
         self._hw: dict[str, Any] = {}
         self._hw_deep_ready: bool = False
         self._hw_scanning: bool = False
@@ -534,6 +535,38 @@ class IndiServBridge:
             return {"ok": False, "error": str(exc)}
         return {"ok": True, "language": clean}
 
+    @classmethod
+    def _cargar_color_mode_guardado(cls) -> str:
+        try:
+            ruta = cls._ruta_ui_prefs()
+            if ruta.is_file():
+                data = json.loads(ruta.read_text(encoding="utf-8", errors="replace"))
+                mode = str(data.get("color_mode") or "").strip().lower() if isinstance(data, dict) else ""
+                if mode in ("dark", "light"):
+                    return mode
+        except Exception:
+            pass
+        return "dark"
+
+    def set_color_mode(self, mode: str) -> dict:
+        """Persiste localmente el modo visual ('dark' o 'light')."""
+        clean = str(mode or "").strip().lower()
+        if clean not in ("dark", "light"):
+            return {"ok": False, "error": "Modo de color inválido."}
+        self._color_mode = clean
+        try:
+            ruta = self._ruta_ui_prefs()
+            data: dict[str, Any] = {}
+            if ruta.is_file():
+                raw = json.loads(ruta.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(raw, dict):
+                    data = raw
+            data["color_mode"] = clean
+            _escribir_archivo_privado(ruta, json.dumps(data, ensure_ascii=False, indent=2))
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "color_mode": clean}
+
     def get_app_boot(self) -> dict:
         saved = load_session_token()
         has_saved = bool(saved and saved[1] == self._device_hash)
@@ -549,6 +582,7 @@ class IndiServBridge:
         return _json_safe({
             "app_version": APP_VERSION,
             "language": self._language,
+            "color_mode": self._color_mode,
             "native_os": self._native_os,
             "active_theme": self._active_theme,
             "os_price_label": OS_THEME_PRICE_LABEL,

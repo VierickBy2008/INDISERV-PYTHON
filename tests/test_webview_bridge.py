@@ -686,9 +686,18 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
                     self.assertEqual(ok_ja["language"], "ja")
                     ok_ar = b.set_language("ar")
                     self.assertTrue(ok_ar["ok"])
+                    bad_mode = b.set_color_mode("solarized")
+                    self.assertFalse(bad_mode["ok"])
+                    ok_light = b.set_color_mode("light")
+                    self.assertTrue(ok_light["ok"])
+                    self.assertEqual(ok_light["color_mode"], "light")
                     boot = b.get_app_boot()
                     self.assertEqual(boot["language"], "ar")
+                    self.assertEqual(boot["color_mode"], "light")
                     self.assertEqual(boot["app_version"], "2.3.0")
+                    ok_dark = b.set_color_mode("dark")
+                    self.assertTrue(ok_dark["ok"])
+                    self.assertEqual(b.get_app_boot()["color_mode"], "dark")
                 finally:
                     b._live_stop.set()
 

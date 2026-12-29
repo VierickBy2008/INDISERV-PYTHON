@@ -18,7 +18,6 @@ import { callApi, subscribeEvent } from "../lib/bridge";
 import { onTitlebarDoubleClick, onTitlebarMouseDown, WindowResizeHandles } from "../lib/windowChrome";
 import { Badge, Button, OrbitalLoader } from "./Primitives";
 import { useI18n } from "../i18n/context";
-import LanguageSelector from "../i18n/LanguageSelector";
 
 function GoogleIcon() {
   return (
@@ -263,7 +262,6 @@ export default function AuthPortal({
           <Badge tone="info" className="ml-1">{themeMeta.display_name}</Badge>
         </div>
         <div className="flex items-center gap-1 no-drag">
-          <LanguageSelector compact />
           <button
             onClick={() => callApi("window_minimize")}
             className="w-8 h-7 rounded hover:bg-white/10 flex items-center justify-center text-white/75 hover:text-white cursor-pointer"

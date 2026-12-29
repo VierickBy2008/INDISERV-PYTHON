@@ -35,7 +35,6 @@ import {
 import { callApi, subscribeEvent } from "./lib/bridge";
 import { onTitlebarDoubleClick, onTitlebarMouseDown, WindowResizeHandles } from "./lib/windowChrome";
 import { useI18n } from "./i18n/context";
-import LanguageSelector from "./i18n/LanguageSelector";
 import { Badge, Button, MeterBar, Modal, OrbitalLoader, ToastStack } from "./components/Primitives";
 import AuthPortal from "./components/AuthPortal";
 import CommandPalette from "./components/CommandPalette";
@@ -90,8 +89,7 @@ const VIEW_TITLE_KEYS = Object.fromEntries(
 );
 
 export default function App() {
-  const { t, setLocale } = useI18n();
-  const [langModalOpen, setLangModalOpen] = useState(false);
+  const { t, setLocale, setColorMode } = useI18n();
   const [boot, setBoot] = useState(null);
   const [activeTheme, setActiveTheme] = useState("windows");
   const [previewTheme, setPreviewTheme] = useState(null); // { osKey, secondsLeft } — vista previa temporal sin persistencia
@@ -170,6 +168,9 @@ export default function App() {
         setBoot(b);
         setActiveTheme(b.active_theme || b.native_os);
         if (b.language) setLocale(b.language);
+        if (b.color_mode === "light" || b.color_mode === "dark") {
+          setColorMode(b.color_mode);
+        }
       }
       if (b?.has_saved_session) {
         const s = await callApi("validate_saved_session");
@@ -430,11 +431,14 @@ export default function App() {
       },
       {
         id: "cmd-language",
-        title: t("palette.cmdLang"),
+        title: `${t("settings.generalTitle")} (${t("lang.label")} / ${t("settings.lightMode")})`,
         group: t("palette.groupAction"),
         icon: Palette,
-        keywords: "idioma language i18n locale translate",
-        action: () => setLangModalOpen(true),
+        keywords: "idioma language i18n locale configuracion settings claro oscuro light dark theme",
+        action: () => {
+          setAccountTab("Configuración General");
+          setView("cuenta");
+        },
       },
       {
         id: "cmd-express",
@@ -646,7 +650,6 @@ export default function App() {
 
           {/* Acciones derechas + controles nativos de ventana */}
           <div className="flex items-center gap-1.5 no-drag shrink-0">
-            <LanguageSelector />
             <Button size="sm" variant="primary" onClick={handleSaveScan}>
               <Save className="w-3.5 h-3.5" /> {t("common.save")}
             </Button>
@@ -867,7 +870,6 @@ export default function App() {
 
       {/* Paleta Ctrl+K + Modales + Toasts */}
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
-      <LanguageSelector externalOpen={langModalOpen} onExternalClose={() => setLangModalOpen(false)} />
 
       <Modal
         open={legalOpen}

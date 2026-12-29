@@ -31,9 +31,14 @@ import {
   X,
   Eye,
   Maximize2,
+  Settings,
+  Sun,
+  Moon,
+  Globe,
 } from "lucide-react";
 import { callApi } from "../lib/bridge";
 import { useI18n } from "../i18n/context";
+import LanguageSelector from "../i18n/LanguageSelector";
 import { Badge, Button, Card, DataRow, Modal, SectionHeading, SkeletonPanel } from "../components/Primitives";
 import {
   CosmeticThumbnail,
@@ -1641,8 +1646,10 @@ export function AccountStoreView({
   onOpenLegal,
   pushToast,
 }) {
+  const { t, localeMeta, locales, colorMode, setColorMode } = useI18n();
   const tabsList = [
     "Perfil y Foto",
+    "Configuración General",
     "Perfil Vivo y Tienda",
     "Estilo de SO",
     "Equipos Confiables",
@@ -1790,6 +1797,88 @@ export function AccountStoreView({
           );
         })}
       </div>
+
+      {/* TAB: CONFIGURACIÓN GENERAL (IDIOMA + MODO CLARO / OSCURO) */}
+      {tab === "Configuración General" && (
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-[14px] font-bold flex items-center gap-2 text-[var(--text)]">
+              <Settings className="w-4 h-4 text-[var(--accent)]" /> {t("settings.generalTitle")}
+            </h3>
+            <p className="text-[12px] text-[var(--text-sec)] mt-0.5">{t("settings.generalSub")}</p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Idioma de la aplicación */}
+            <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 flex items-center justify-center shrink-0">
+                    <Globe className="w-4 h-4 text-[var(--accent)]" />
+                  </div>
+                  <div>
+                    <div className="text-[13px] font-semibold text-[var(--text)]">{t("lang.selectTitle")}</div>
+                    <div className="text-[11.5px] text-[var(--text-dim)]">
+                      {t("lang.countLabel", { count: locales.length })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="text-[12.5px] text-[var(--text-sec)] truncate">
+                  <span className="me-1.5">{localeMeta.flag}</span>
+                  <strong className="text-[var(--text)]">{localeMeta.native}</strong>
+                  <span className="text-[var(--text-dim)]"> ({localeMeta.code})</span>
+                </div>
+                <LanguageSelector labelText={t("settings.changeLangBtn")} />
+              </div>
+            </div>
+
+            {/* Apariencia: Modo Oscuro / Modo Claro */}
+            <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] space-y-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 flex items-center justify-center shrink-0">
+                  {colorMode === "light" ? (
+                    <Sun className="w-4 h-4 text-[var(--warn)]" />
+                  ) : (
+                    <Moon className="w-4 h-4 text-[var(--accent)]" />
+                  )}
+                </div>
+                <div>
+                  <div className="text-[13px] font-semibold text-[var(--text)]">{t("settings.appearance")}</div>
+                  <div className="text-[11.5px] text-[var(--text-dim)]">{t("settings.appearanceSub")}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setColorMode("dark")}
+                  className={`btn-tactile flex items-center justify-center gap-2 h-9 rounded-lg border text-[12px] font-semibold cursor-pointer ${
+                    colorMode === "dark"
+                      ? "bg-[var(--accent)] text-[#04121a] border-[var(--accent)]"
+                      : "bg-[var(--card)] text-[var(--text-sec)] border-[var(--border-strong)] hover:text-[var(--text)]"
+                  }`}
+                >
+                  <Moon className="w-3.5 h-3.5" /> {t("settings.darkMode")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setColorMode("light")}
+                  className={`btn-tactile flex items-center justify-center gap-2 h-9 rounded-lg border text-[12px] font-semibold cursor-pointer ${
+                    colorMode === "light"
+                      ? "bg-[var(--accent)] text-white border-[var(--accent)]"
+                      : "bg-[var(--card)] text-[var(--text-sec)] border-[var(--border-strong)] hover:text-[var(--text)]"
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5" /> {t("settings.lightMode")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TAB: ESTILO DE SO (NATIVO GRATIS · OTROS SO S/ 10.00 + VISTA PREVIA INTERACTIVA) */}
       {tab === "Estilo de SO" && (
