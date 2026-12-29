@@ -209,6 +209,7 @@ class IndiServBridge:
         self._native_os: str = detectar_so_nativo()
         # Arranque estrictamente en el SO nativo (nunca aplica tema pago sin validar owned_items)
         self._active_theme: str = self._native_os
+        self._language: str = self._cargar_idioma_guardado()
         self._hw: dict[str, Any] = {}
         self._hw_deep_ready: bool = False
         self._hw_scanning: bool = False
@@ -490,6 +491,49 @@ class IndiServBridge:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    _SUPPORTED_LANGUAGES: frozenset[str] = frozenset({
+        "es", "en", "pt", "fr", "de", "it", "nl", "ca", "sv",
+        "pl", "ro", "cs", "tr", "ru", "uk", "el", "ar", "he",
+        "hi", "id", "vi", "zh-CN", "zh-TW", "ja", "ko",
+    })
+
+    @staticmethod
+    def _ruta_ui_prefs() -> Path:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return Path(base) / "IndiServ_Analytica" / "ui_prefs.json"
+
+    @classmethod
+    def _cargar_idioma_guardado(cls) -> str:
+        try:
+            ruta = cls._ruta_ui_prefs()
+            if ruta.is_file():
+                data = json.loads(ruta.read_text(encoding="utf-8", errors="replace"))
+                code = str(data.get("language") or "").strip() if isinstance(data, dict) else ""
+                if code in cls._SUPPORTED_LANGUAGES:
+                    return code
+        except Exception:
+            pass
+        return ""
+
+    def set_language(self, code: str) -> dict:
+        """Persiste localmente el idioma seleccionado (100% offline, lista blanca de 25 códigos)."""
+        clean = str(code or "").strip()
+        if clean not in self._SUPPORTED_LANGUAGES:
+            return {"ok": False, "error": "Idioma no soportado."}
+        self._language = clean
+        try:
+            ruta = self._ruta_ui_prefs()
+            data: dict[str, Any] = {}
+            if ruta.is_file():
+                raw = json.loads(ruta.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(raw, dict):
+                    data = raw
+            data["language"] = clean
+            _escribir_archivo_privado(ruta, json.dumps(data, ensure_ascii=False, indent=2))
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "language": clean}
+
     def get_app_boot(self) -> dict:
         saved = load_session_token()
         has_saved = bool(saved and saved[1] == self._device_hash)
@@ -504,6 +548,7 @@ class IndiServBridge:
         ]
         return _json_safe({
             "app_version": APP_VERSION,
+            "language": self._language,
             "native_os": self._native_os,
             "active_theme": self._active_theme,
             "os_price_label": OS_THEME_PRICE_LABEL,

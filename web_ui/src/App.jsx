@@ -34,6 +34,8 @@ import {
 } from "lucide-react";
 import { callApi, subscribeEvent } from "./lib/bridge";
 import { onTitlebarDoubleClick, onTitlebarMouseDown, WindowResizeHandles } from "./lib/windowChrome";
+import { useI18n } from "./i18n/context";
+import LanguageSelector from "./i18n/LanguageSelector";
 import { Badge, Button, MeterBar, Modal, OrbitalLoader, ToastStack } from "./components/Primitives";
 import AuthPortal from "./components/AuthPortal";
 import CommandPalette from "./components/CommandPalette";
@@ -60,34 +62,36 @@ import {
 } from "./views/VisualAndAccountViews";
 
 const TELEMETRY_NAV = [
-  { id: "General", label: "Resumen y Salud", short: "Resumen", icon: LayoutDashboard, keycap: "1" },
-  { id: "CPU / RAM", label: "CPU y Memoria", short: "CPU/RAM", icon: Cpu, keycap: "2" },
-  { id: "Gráficos", label: "Gráficos y GPU", short: "GPU", icon: Monitor, keycap: "3" },
-  { id: "Discos", label: "Discos y S.M.A.R.T.", short: "Discos", icon: HardDrive, keycap: "4" },
-  { id: "Red", label: "Red y Speedtest", short: "Red", icon: Wifi, keycap: "5" },
-  { id: "Inicio & Respaldo", label: "Arranque y Respaldo", short: "Arranque", icon: Power, keycap: "6" },
-  { id: "IA & Mantenimiento", label: "BIOS y Mantenimiento", short: "Mant.", icon: Sliders, keycap: "7" },
+  { id: "General", key: "nav.general", shortKey: "nav.summaryShort", icon: LayoutDashboard, keycap: "1" },
+  { id: "CPU / RAM", key: "nav.cpuRam", shortKey: "nav.cpuRam", icon: Cpu, keycap: "2" },
+  { id: "Gráficos", key: "nav.gpu", shortKey: "nav.gpu", icon: Monitor, keycap: "3" },
+  { id: "Discos", key: "nav.disks", shortKey: "nav.disks", icon: HardDrive, keycap: "4" },
+  { id: "Red", key: "nav.network", shortKey: "nav.network", icon: Wifi, keycap: "5" },
+  { id: "Inicio & Respaldo", key: "nav.startupRestore", shortKey: "nav.startupShort", icon: Power, keycap: "6" },
+  { id: "IA & Mantenimiento", key: "nav.biosMaint", shortKey: "nav.maintShort", icon: Sliders, keycap: "7" },
 ];
 
 const DIAG_NAV = [
-  { id: "arbol", label: "Árbol de Diagnóstico", icon: GitBranch, tint: "var(--ok)" },
-  { id: "multisintoma", label: "Multisíntoma", icon: ListChecks, tint: "var(--accent)" },
-  { id: "buscador", label: "Buscador Asistido IA", icon: Search, tint: "#60a5fa" },
-  { id: "stress", label: "Stress CPU / RAM / GPU", icon: Activity, tint: "var(--violet)" },
+  { id: "arbol", key: "nav.tree", icon: GitBranch, tint: "var(--ok)" },
+  { id: "multisintoma", key: "nav.multisymptom", icon: ListChecks, tint: "var(--accent)" },
+  { id: "buscador", key: "nav.aiSearch", icon: Search, tint: "#60a5fa" },
+  { id: "stress", key: "nav.stress", icon: Activity, tint: "var(--violet)" },
 ];
 
 const VIZ_NAV = [
-  { id: "mapa2d", label: "Mapa 2D Hardware", icon: Map, tint: "var(--warn)" },
-  { id: "twin3d", label: "Gemelo Digital 3D", icon: Box, tint: "var(--accent)" },
-  { id: "tickets", label: "Mis Tickets Privados", icon: Ticket, tint: "var(--ok)" },
-  { id: "cuenta", label: "Mi Cuenta y Tienda", icon: User, tint: "var(--accent)" },
+  { id: "mapa2d", key: "nav.map2d", icon: Map, tint: "var(--warn)" },
+  { id: "twin3d", key: "nav.twin3d", icon: Box, tint: "var(--accent)" },
+  { id: "tickets", key: "nav.tickets", icon: Ticket, tint: "var(--ok)" },
+  { id: "cuenta", key: "nav.account", icon: User, tint: "var(--accent)" },
 ];
 
-const VIEW_TITLES = Object.fromEntries(
-  [...TELEMETRY_NAV, ...DIAG_NAV, ...VIZ_NAV].map((x) => [x.id, x.label])
+const VIEW_TITLE_KEYS = Object.fromEntries(
+  [...TELEMETRY_NAV, ...DIAG_NAV, ...VIZ_NAV].map((x) => [x.id, x.key])
 );
 
 export default function App() {
+  const { t, setLocale } = useI18n();
+  const [langModalOpen, setLangModalOpen] = useState(false);
   const [boot, setBoot] = useState(null);
   const [activeTheme, setActiveTheme] = useState("windows");
   const [previewTheme, setPreviewTheme] = useState(null); // { osKey, secondsLeft } — vista previa temporal sin persistencia
@@ -165,6 +169,7 @@ export default function App() {
       if (b && b.native_os) {
         setBoot(b);
         setActiveTheme(b.active_theme || b.native_os);
+        if (b.language) setLocale(b.language);
       }
       if (b?.has_saved_session) {
         const s = await callApi("validate_saved_session");
@@ -234,20 +239,20 @@ export default function App() {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-[16px] font-bold text-[var(--text)]">Actualización obligatoria disponible</h2>
+              <h2 className="text-[16px] font-bold text-[var(--text)]">{t("update.mandatoryTitle")}</h2>
               <Badge tone="info">v{updateInfo.latest_version}</Badge>
             </div>
             <p className="text-[12px] text-[var(--text-dim)] mt-1">
-              Tu versión actual es <span className="font-mono-tabular text-[var(--text-sec)]">v{updateInfo.current_version}</span>. Para continuar usando IndiServ Analytica debes actualizar a la última versión oficial.
+              {t("update.mandatorySubtitle", { current: updateInfo.current_version, latest: updateInfo.latest_version })}
             </p>
           </div>
         </div>
 
         <div className="rounded-xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-[12px] text-[var(--text-sec)] leading-relaxed space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ok)]">
-            <ShieldCheck className="w-3.5 h-3.5" /> Descarga directa desde GitHub · Verificada con SHA-256
+            <ShieldCheck className="w-3.5 h-3.5" /> {t("update.verifiedSha")}
           </div>
-          <p>{updateInfo.notes || "Incluye mejoras de rendimiento, diagnóstico y parches de seguridad."}</p>
+          <p>{updateInfo.notes || t("update.defaultNotes")}</p>
         </div>
 
         {updateProgress && (
@@ -255,12 +260,12 @@ export default function App() {
             <div className="flex items-center justify-between text-[12px]">
               <span className="text-[var(--text-sec)]">
                 {updateProgress.stage === "verifying"
-                  ? "Verificando firma criptográfica SHA-256…"
+                  ? t("update.stageVerifying")
                   : updateProgress.stage === "installing"
-                  ? "Aplicando actualización…"
+                  ? t("update.stageInstalling")
                   : updateProgress.stage === "restarting"
-                  ? "Reiniciando IndiServ Analytica…"
-                  : "Descargando paquete oficial…"}
+                  ? t("update.stageRestarting")
+                  : t("update.stageDownloading")}
               </span>
               <span className="font-mono-tabular font-bold text-[var(--accent)]">
                 {updateProgress.pct || 0}%
@@ -285,7 +290,7 @@ export default function App() {
           onClick={handleStartMandatoryUpdate}
         >
           <Download className="w-4 h-4" />
-          {updateBusy ? "Actualizando automáticamente…" : updateError ? "Reintentar actualización" : "Aceptar y actualizar ahora"}
+          {updateBusy ? t("update.updatingBtn") : updateError ? t("update.retryBtn") : t("update.acceptBtn")}
         </Button>
       </div>
     </div>
@@ -367,7 +372,7 @@ export default function App() {
     setUser(null);
     setHwState(null);
     setActiveTheme(res?.active_theme || boot?.native_os || "windows");
-    pushToast("Sesión cerrada de forma segura.", "info");
+    pushToast(t("auth.logoutMsg"), "info");
   }
 
   async function handleSaveScan() {
@@ -389,63 +394,71 @@ export default function App() {
 
   const commands = useMemo(
     () => [
-      ...TELEMETRY_NAV.map((t) => ({
-        id: `nav-${t.id}`,
-        title: `Ir a ${t.label}`,
-        group: "Telemetría",
-        shortcut: `Ctrl+${t.keycap}`,
-        icon: t.icon,
-        action: () => setView(t.id),
+      ...TELEMETRY_NAV.map((item) => ({
+        id: `nav-${item.id}`,
+        title: `${t("common.open")} ${t(item.key)}`,
+        group: t("nav.telemetry"),
+        shortcut: `Ctrl+${item.keycap}`,
+        icon: item.icon,
+        action: () => setView(item.id),
       })),
       ...DIAG_NAV.map((d) => ({
         id: `nav-${d.id}`,
-        title: `Abrir ${d.label}`,
-        group: "Diagnóstico",
+        title: `${t("common.open")} ${t(d.key)}`,
+        group: t("nav.diagExpert"),
         icon: d.icon,
         action: () => setView(d.id),
       })),
       ...VIZ_NAV.map((v) => ({
         id: `nav-${v.id}`,
-        title: `Abrir ${v.label}`,
-        group: "Visualización",
+        title: `${t("common.open")} ${t(v.key)}`,
+        group: t("nav.vizAccount"),
         icon: v.icon,
         action: () => setView(v.id),
       })),
       {
         id: "cmd-os-store",
-        title: `Estilos de Sistema Operativo (Tienda · ${boot?.os_price_label || "S/ 10.00"})`,
-        group: "Tienda PRO",
+        title: `${t("palette.groupStore")} (${boot?.os_price_label || "S/ 10.00"})`,
+        group: t("palette.groupStore"),
         shortcut: boot?.os_price_label || "S/ 10.00",
         icon: Palette,
-        keywords: "tema windows macos linux estilo tienda",
+        keywords: "tema windows macos linux estilo tienda theme",
         action: () => {
           setAccountTab("Estilo de SO");
           setView("cuenta");
         },
       },
       {
+        id: "cmd-language",
+        title: t("palette.cmdLang"),
+        group: t("palette.groupAction"),
+        icon: Palette,
+        keywords: "idioma language i18n locale translate",
+        action: () => setLangModalOpen(true),
+      },
+      {
         id: "cmd-express",
-        title: "Ejecutar Auto-Diagnóstico Express",
-        group: "Acción",
+        title: t("palette.cmdExpress"),
+        group: t("palette.groupAction"),
         icon: Zap,
         action: handleExpressDiag,
       },
       {
         id: "cmd-save",
-        title: "Guardar Ticket de Escaneo Actual",
-        group: "Acción",
+        title: t("palette.cmdSave"),
+        group: t("palette.groupAction"),
         icon: Save,
         action: handleSaveScan,
       },
       {
         id: "cmd-rescan",
-        title: "Re-escanear Hardware del Equipo",
-        group: "Acción",
+        title: t("palette.cmdRescan"),
+        group: t("palette.groupAction"),
         icon: RefreshCw,
         action: handleRescan,
       },
     ],
-    [boot?.os_price_label]
+    [boot?.os_price_label, t]
   );
 
   // Pantalla de autenticación
@@ -477,7 +490,12 @@ export default function App() {
 
   const score = Number(hwState?.score ?? 0);
   const scoreTone = score >= 80 ? "ok" : score >= 55 ? "warn" : "err";
-  const scoreLabel = score >= 80 ? `Salud ${score}/100 · Óptimo` : score >= 55 ? `Salud ${score}/100 · Atención` : `Salud ${score}/100 · Crítico`;
+  const scoreLabel =
+    score >= 80
+      ? t("header.healthBadgeOk", { score })
+      : score >= 55
+      ? t("header.healthBadgeWarn", { score })
+      : t("header.healthBadgeErr", { score });
   const isBusyActivity = !hwState || !hwState.deep_ready || hwState.scanning;
   const themeSpec = boot?.themes_meta?.[effectiveTheme] || {
     subtitle: "Fluent Hardware Workbench",
@@ -518,9 +536,9 @@ export default function App() {
         {/* Navegación principal (100 % clicable, estado activo con indicador de SO) */}
         <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-3.5">
           {[
-            { heading: "Telemetría", items: TELEMETRY_NAV },
-            { heading: "Diagnóstico experto", items: DIAG_NAV },
-            { heading: "Visualización y cuenta", items: VIZ_NAV },
+            { heading: t("nav.telemetry"), items: TELEMETRY_NAV },
+            { heading: t("nav.diagExpert"), items: DIAG_NAV },
+            { heading: t("nav.vizAccount"), items: VIZ_NAV },
           ].map((group) => (
             <div key={group.heading}>
               <div className="px-3 pb-1.5 text-[12px] font-semibold tracking-wide text-[var(--text-dim)]">
@@ -551,7 +569,7 @@ export default function App() {
                           className="w-[18px] h-[18px] shrink-0"
                           style={{ color: active ? "var(--accent)" : item.tint || "var(--text-sec)" }}
                         />
-                        <span className="truncate">{item.label}</span>
+                        <span className="truncate">{t(item.key)}</span>
                       </span>
                       {effectiveTheme === "linux" && item.keycap && (
                         <span className="font-mono-tabular text-[11.5px] text-[var(--text-dim)]">[{item.keycap}]</span>
@@ -568,7 +586,7 @@ export default function App() {
         <div className="p-3.5 bg-[var(--surface)] border-t border-[var(--border)] space-y-3">
           <div>
             <div className="flex items-center justify-between text-[12.5px] mb-1.5">
-              <span className="text-[var(--text-dim)]">Índice de salud</span>
+              <span className="text-[var(--text-dim)]">{t("header.healthScore")}</span>
               <span className="font-mono-tabular font-bold" style={{ color: score >= 80 ? "var(--ok)" : score >= 55 ? "var(--warn)" : "var(--err)" }}>
                 {score}/100
               </span>
@@ -586,13 +604,13 @@ export default function App() {
 
           <div className="grid grid-cols-3 gap-1.5">
             <Button size="sm" variant="surface" className="px-2 text-[12px]" onClick={() => setIdeasOpen(true)}>
-              <MessageSquare className="w-3.5 h-3.5" /> Ideas
+              <MessageSquare className="w-3.5 h-3.5" /> {t("common.ideas")}
             </Button>
             <Button size="sm" variant="surface" className="px-2 text-[12px]" onClick={() => setLegalOpen(true)}>
-              <Shield className="w-3.5 h-3.5" /> Legal
+              <Shield className="w-3.5 h-3.5" /> {t("common.legal")}
             </Button>
             <Button size="sm" variant="danger" className="px-2 text-[12px]" onClick={handleLogout}>
-              <LogOut className="w-3.5 h-3.5" /> Salir
+              <LogOut className="w-3.5 h-3.5" /> {t("nav.exit")}
             </Button>
           </div>
         </div>
@@ -607,7 +625,7 @@ export default function App() {
           className="h-[52px] shrink-0 px-4 bg-[var(--header)] flex items-center justify-between gap-3 select-none"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <h1 className="text-[15px] font-bold tracking-tight truncate">{VIEW_TITLES[view] || view}</h1>
+            <h1 className="text-[15px] font-bold tracking-tight truncate">{VIEW_TITLE_KEYS[view] ? t(VIEW_TITLE_KEYS[view]) : view}</h1>
             <Badge tone="info">ID {user.dni || "LOCAL"}</Badge>
             <Badge tone={scoreTone}>{scoreLabel}</Badge>
           </div>
@@ -619,7 +637,7 @@ export default function App() {
           >
             <span className="flex items-center gap-2 truncate">
               <Search className="w-3.5 h-3.5 text-[var(--text-dim)] shrink-0" />
-              <span className="truncate">Buscar vista, diagnóstico, BIOS o tienda…</span>
+              <span className="truncate">{t("header.searchPlaceholder")}</span>
             </span>
             <kbd className="font-mono-tabular text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--text-dim)] shrink-0">
               {themeSpec.shortcut_label || "Ctrl+K"}
@@ -628,13 +646,14 @@ export default function App() {
 
           {/* Acciones derechas + controles nativos de ventana */}
           <div className="flex items-center gap-1.5 no-drag shrink-0">
+            <LanguageSelector />
             <Button size="sm" variant="primary" onClick={handleSaveScan}>
-              <Save className="w-3.5 h-3.5" /> Guardar
+              <Save className="w-3.5 h-3.5" /> {t("common.save")}
             </Button>
-            <Button size="sm" variant="surface" onClick={handleRescan} title="Re-escanear hardware">
+            <Button size="sm" variant="surface" onClick={handleRescan} title={t("header.rescan")}>
               <RefreshCw className={`w-3.5 h-3.5 ${isBusyActivity ? "animate-spin" : ""}`} />
             </Button>
-            <Button size="sm" variant="surface" onClick={() => callApi("window_toggle_fullscreen")} title="Pantalla completa (F11)">
+            <Button size="sm" variant="surface" onClick={() => callApi("window_toggle_fullscreen")} title={t("header.fullscreen")}>
               <Maximize2 className="w-3.5 h-3.5" />
             </Button>
 
@@ -676,11 +695,9 @@ export default function App() {
         {previewTheme && (
           <div className="px-4 py-1.5 bg-[var(--warn-soft)] border-b border-[var(--warn)]/40 flex items-center justify-between gap-3 text-[12px] shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <Badge tone="warn">VISTA PREVIA · {previewTheme.secondsLeft}s</Badge>
+              <Badge tone="warn">{t("header.previewBadge", { seconds: previewTheme.secondsLeft })}</Badge>
               <span className="text-[var(--text)] truncate">
-                Estás probando el estilo{" "}
-                <strong>{boot?.themes_meta?.[previewTheme.osKey]?.display_name || previewTheme.osKey}</strong> en vivo
-                (volverá automáticamente a tu estilo actual).
+                {t("header.previewText", { name: boot?.themes_meta?.[previewTheme.osKey]?.display_name || previewTheme.osKey })}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -696,10 +713,10 @@ export default function App() {
                   );
                 }}
               >
-                Comprar {boot?.os_price_label || "S/ 10.00"}
+                {t("header.buy", { price: boot?.os_price_label || "S/ 10.00" })}
               </Button>
               <Button size="xs" variant="surface" onClick={() => setPreviewTheme(null)}>
-                Salir de vista previa
+                {t("header.exitPreview")}
               </Button>
             </div>
           </div>
@@ -709,17 +726,17 @@ export default function App() {
         {effectiveTheme === "macos" && (
           <div className="px-4 py-1.5 bg-[var(--surface)] border-b border-[var(--border)] flex justify-center shrink-0">
             <div className="inline-flex gap-1 p-0.5 rounded-lg bg-[var(--card)] border border-[var(--border)]">
-              {TELEMETRY_NAV.map((t) => (
+              {TELEMETRY_NAV.map((item) => (
                 <button
-                  key={t.id}
-                  onClick={() => setView(t.id)}
+                  key={item.id}
+                  onClick={() => setView(item.id)}
                   className={`px-3 py-1 rounded-md text-[11.5px] font-medium cursor-pointer transition-colors ${
-                    view === t.id
+                    view === item.id
                       ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
                       : "text-[var(--text-sec)] hover:text-[var(--text)]"
                   }`}
                 >
-                  {t.short}
+                  {t(item.shortKey)}
                 </button>
               ))}
             </div>
@@ -731,7 +748,7 @@ export default function App() {
           {!hwState ? (
             <div className="h-full flex flex-col items-center justify-center gap-4">
               <OrbitalLoader size={74} />
-              <div className="text-[14px] font-semibold">Inicializando sensores del sistema…</div>
+              <div className="text-[14px] font-semibold">{t("header.initSensors")}</div>
             </div>
           ) : (
             <AnimatePresence mode="wait">
@@ -850,32 +867,33 @@ export default function App() {
 
       {/* Paleta Ctrl+K + Modales + Toasts */}
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      <LanguageSelector externalOpen={langModalOpen} onExternalClose={() => setLangModalOpen(false)} />
 
       <Modal
         open={legalOpen}
-        title="Política de Privacidad y Marco Legal"
+        title={t("auth.legalTitle")}
         badge={<Badge tone="info">{boot?.legal_version || "v2.0"}</Badge>}
         onClose={() => setLegalOpen(false)}
       >
         <pre className="font-mono-tabular text-[12px] text-[var(--text-sec)] whitespace-pre-wrap leading-relaxed">
-          {boot?.legal_text || legalFallback || "Cargando política…"}
+          {boot?.legal_text || legalFallback || t("common.loading")}
         </pre>
       </Modal>
 
-      <Modal open={ideasOpen} title="Enviar sugerencia técnica" onClose={() => setIdeasOpen(false)} maxWidth="max-w-lg">
+      <Modal open={ideasOpen} title={t("ideas.title")} onClose={() => setIdeasOpen(false)} maxWidth="max-w-lg">
         <div className="space-y-3">
           <p className="text-[12.5px] text-[var(--text-sec)]">
-            Tu feedback se registra de forma segura en la nube de IndiServ para mejorar el motor experto.
+            {t("ideas.subtitle")}
           </p>
           <textarea
             rows={4}
             value={ideaText}
             onChange={(e) => setIdeaText(e.target.value)}
-            placeholder="Cuéntanos qué función o mejora te gustaría ver…"
+            placeholder={t("ideas.placeholder")}
             className="w-full p-3 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)] text-[13px] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
           />
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setIdeasOpen(false)}>Cancelar</Button>
+            <Button variant="ghost" onClick={() => setIdeasOpen(false)}>{t("common.cancel")}</Button>
             <Button
               variant="primary"
               onClick={async () => {
@@ -889,7 +907,7 @@ export default function App() {
                 }
               }}
             >
-              Enviar sugerencia
+              {t("common.send")}
             </Button>
           </div>
         </div>
@@ -897,7 +915,7 @@ export default function App() {
 
       <Modal
         open={Boolean(expressRes)}
-        title="Auto-Diagnóstico Express — Inferencia Causal Automática"
+        title={t("express.modalTitle")}
         badge={
           <Badge tone={expressRes?.nivel_global === "err" ? "err" : expressRes?.nivel_global === "warn" ? "warn" : "ok"}>
             {expressRes?.nivel_global === "err" ? "CRÍTICO" : expressRes?.nivel_global === "warn" ? "PREVENTIVO" : "ÓPTIMO"}

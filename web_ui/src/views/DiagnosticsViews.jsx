@@ -21,6 +21,8 @@ import {
   Monitor,
 } from "lucide-react";
 import { callApi, subscribeEvent } from "../lib/bridge";
+import { useI18n } from "../i18n/context";
+import { translateDiagTerm } from "../i18n/diagMeta";
 import { Badge, Button, Card, KpiCard, MeterBar, SectionHeading, SkeletonPanel } from "../components/Primitives";
 
 // ── 1. ÁRBOL DE DIAGNÓSTICO (3 FASES FORWARD-CHAINING) ──────────────────────
@@ -882,6 +884,7 @@ const STRESS_MODES = [
 ];
 
 export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
+  const { t, locale } = useI18n();
   const hw = hwState?.hw || {};
   const [tipoCarga, setTipoCarga] = useState("cpu");
   const [duracion, setDuracion] = useState(10);
@@ -1110,8 +1113,8 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
 
       <Card>
         <SectionHeading
-          title="Micro-Stress Test — Diagnóstico Profundo Multi-Modo"
-          subtitle={`${hw.nombre_cpu || "Procesador"} · ${hw.gpu_principal || "GPU"} · Umbral throttling ≥ 15% o ≥ 90°C`}
+          title={t("stress.title")}
+          subtitle={`${hw.nombre_cpu || "CPU"} · ${hw.gpu_principal || "GPU"} · ≥ 15% / 90°C`}
           right={
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex p-0.5 rounded-lg bg-[var(--surface)] border border-[var(--border-strong)]">
@@ -1137,11 +1140,11 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
               </div>
               {running ? (
                 <Button variant="danger" size="sm" onClick={stop}>
-                  <Square className="w-3.5 h-3.5" /> Cancelar
+                  <Square className="w-3.5 h-3.5" /> {t("stress.cancel")}
                 </Button>
               ) : (
                 <Button variant="primary" size="sm" onClick={start}>
-                  <Play className="w-3.5 h-3.5" /> {verdict ? "Reiniciar Test" : "Iniciar Test"}
+                  <Play className="w-3.5 h-3.5" /> {verdict ? t("stress.restart") : t("stress.start")}
                 </Button>
               )}
             </div>
@@ -1153,6 +1156,8 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
           {STRESS_MODES.map((m) => {
             const Icon = m.icon;
             const active = tipoCarga === m.id;
+            const lblKey = m.id === "cpu" ? "stress.modeCpu" : m.id === "ram" ? "stress.modeRam" : m.id === "gpu" ? "stress.modeGpu" : "stress.modeCombo";
+            const descKey = m.id === "cpu" ? "stress.modeCpuDesc" : m.id === "ram" ? "stress.modeRamDesc" : m.id === "gpu" ? "stress.modeGpuDesc" : "stress.modeComboDesc";
             return (
               <button
                 key={m.id}
@@ -1167,9 +1172,9 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
               >
                 <div className="flex items-center gap-2 text-[12.5px] font-semibold">
                   <Icon className={`w-4 h-4 ${active ? "text-[var(--accent)]" : "text-[var(--text-dim)]"}`} />
-                  <span>{m.label}</span>
+                  <span>{t(lblKey)}</span>
                 </div>
-                <div className="text-[11px] text-[var(--text-dim)] mt-0.5 truncate">{m.desc}</div>
+                <div className="text-[11px] text-[var(--text-dim)] mt-0.5 truncate">{t(descKey)}</div>
               </button>
             );
           })}
@@ -1225,13 +1230,14 @@ export function MicroStressView({ hwState, onOpenVerdict, pushToast }) {
             onClick={saveToCloud}
           >
             <Save className="w-3.5 h-3.5" />
-            {savedId ? `Guardado (${savedId.slice(-4)})` : saving ? "Guardando…" : "Guardar en Nube"}
+            {savedId ? `${t("common.save")} (${savedId.slice(-4)})` : saving ? t("compare.saving") : t("stress.saveCloud")}
           </Button>
           {onOpenVerdict && (
             <Button variant="surface" size="sm" onClick={() => onOpenVerdict(302)}>
-              <Wrench className="w-3.5 h-3.5" /> Diagnosticar Enfriamiento
+              <Wrench className="w-3.5 h-3.5" /> {t("stress.coolingDiag")}
             </Button>
           )}
+          <span className="sr-only">{translateDiagTerm("Enfriamiento", locale)}</span>
         </div>
       </Card>
     </div>

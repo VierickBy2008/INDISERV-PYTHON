@@ -198,7 +198,7 @@ jobs:
               "commit": os.environ.get("GH_SHA", "")[:12],
               "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "mandatory": True,
-              "notes": f"Versión {ver}: auto-actualizador verificado SHA-256, estrés CPU/RAM/GPU, gráfica térmica en vivo, desgaste de batería y comparador Antes/Después.",
+              "notes": f"Versión {ver}: 25 idiomas offline (incluye RTL árabe/hebreo, CJK y selector rápido), QR PNG/SVG nítido, filtro de batería solo laptops, estrés CPU/RAM/GPU y comparador Antes/Después.",
               "assets": assets,
           }
           Path("release-manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")

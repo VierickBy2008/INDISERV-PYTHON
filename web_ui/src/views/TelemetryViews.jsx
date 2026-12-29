@@ -22,6 +22,7 @@ import {
   ArrowLeftRight,
 } from "lucide-react";
 import { callApi, subscribeEvent } from "../lib/bridge";
+import { useI18n } from "../i18n/context";
 import {
   Badge,
   Button,
@@ -45,6 +46,7 @@ export function GeneralView({
   onStartTreeBranch,
   onOpenVerdict,
 }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const score = Number(hwState?.score ?? 0);
   const deepReady = Boolean(hwState?.deep_ready);
@@ -135,12 +137,12 @@ export function GeneralView({
   const batHealth = batD.salud_bateria_pct != null ? Number(batD.salud_bateria_pct) : null;
   const batStatus =
     batHealth == null
-      ? { label: "SIN LECTURA", tone: "info", advice: "Ejecuta el escaneo profundo para leer capacidad real de celdas." }
+      ? { label: t("battery.noRead"), tone: "info", advice: "—" }
       : batHealth >= 80
-      ? { label: "ÓPTIMA", tone: "ok", advice: "Batería en excelente estado; conserva más del 80% de su capacidad original." }
+      ? { label: t("battery.optimal"), tone: "ok", advice: t("battery.adviceOptimal") }
       : batHealth >= 60
-      ? { label: "DESGASTE MODERADO", tone: "warn", advice: "Autonomía reducida; útil aún, pero conviene calibrar o planificar reemplazo." }
-      : { label: "REEMPLAZO RECOMENDADO", tone: "err", advice: "Desgaste severo (< 60%). Recomienda al cliente reemplazo de batería." };
+      ? { label: t("battery.moderate"), tone: "warn", advice: t("battery.adviceModerate") }
+      : { label: t("battery.replace"), tone: "err", advice: t("battery.adviceReplace") };
 
   const compAntes = beforeCompare?.antes || lbD.referencia || lbD.previo || null;
   const compActual = beforeCompare?.actual || lbD.actual || {
@@ -157,31 +159,31 @@ export function GeneralView({
     <div className="space-y-4">
       <div className="grid grid-cols-4 gap-3">
         <KpiCard
-          label="Score de salud"
+          label={t("telemetry.healthTitle")}
           value={`${score}/100`}
-          sub={deepReady ? "Auditoría completa de subsistemas" : "Escaneo rápido · completando sensores…"}
+          sub={deepReady ? t("common.ok") : t("common.loading")}
           toneColor={scoreColor}
         />
         <KpiCard
-          label="Sistema operativo"
-          value={hw.so || "Detectando…"}
+          label={t("telemetry.osTitle")}
+          value={hw.so || t("common.loading")}
           sub={`Build ${hw.so_build || "N/A"} · Uptime ${hw.uptime || "N/A"}`}
           toneColor="var(--accent)"
         />
         <KpiCard
-          label="Perfil térmico"
+          label={t("telemetry.thermalTitle")}
           value={refrig}
-          sub={`CPU uso vivo: ${(live.cpu ?? hw.uso_cpu_total ?? 0).toFixed(1)}% · ${live.freq_ghz || hw.frecuencia_actual_ghz || 0} GHz`}
+          sub={`CPU: ${(live.cpu ?? hw.uso_cpu_total ?? 0).toFixed(1)}% · ${live.freq_ghz || hw.frecuencia_actual_ghz || 0} GHz`}
           toneColor="var(--ok)"
         />
         <KpiCard
-          label="Observaciones"
+          label={t("telemetry.obsTitle")}
           value={
             alerts.length > 0
-              ? `${alerts.length} alerta(s)`
+              ? `${alerts.length} ${t("common.warning")}`
               : tips.length > 0
-              ? `${tips.length} sugerencia(s)`
-              : "0 anomalías"
+              ? `${tips.length} ${t("common.tip")}`
+              : "0"
           }
           sub={
             alerts.length > 0
@@ -211,37 +213,37 @@ export function GeneralView({
 
           <Card>
             <SectionHeading
-              title="Placa base, firmware BIOS y entorno"
-              badge={!deepReady && <Badge tone="info">Completando SMBIOS…</Badge>}
+              title={t("telemetry.moboCard")}
+              badge={!deepReady && <Badge tone="info">{t("common.loading")}</Badge>}
             />
             <div className="divide-y divide-[var(--border)]/50">
               <DataRow
-                label="Tipo de equipo"
-                value={esLaptop ? "Laptop / Portátil" : "PC de Escritorio"}
-                badge={<Badge tone="info">{esLaptop ? "PORTÁTIL" : "ESCRITORIO"}</Badge>}
+                label={t("telemetry.deviceType")}
+                value={esLaptop ? t("telemetry.laptop") : t("telemetry.desktop")}
+                badge={<Badge tone="info">{esLaptop ? "LAPTOP" : "PC"}</Badge>}
               />
               <DataRow
-                label="Modelo comercial"
+                label={t("telemetry.commercialModel")}
                 value={hw.equipo_modelo_comercial || `${hw.mb_fabricante || "?"} ${hw.mb_modelo || "?"}`}
                 badge={
                   <Badge tone={hw.equipo_es_oem ? "info" : "neutral"}>
-                    {hw.equipo_es_oem ? (esLaptop ? "LAPTOP OEM" : "OEM") : "PERSONALIZADO"}
+                    {hw.equipo_es_oem ? "OEM" : "CUSTOM"}
                   </Badge>
                 }
               />
-              <DataRow label="Fabricante placa" value={hw.mb_fabricante || "N/D"} />
+              <DataRow label={t("telemetry.moboVendor")} value={hw.mb_fabricante || "N/D"} />
               <DataRow
-                label="Modelo placa"
+                label={t("telemetry.moboModel")}
                 value={hw.mb_modelo || "N/D"}
                 badge={<Badge tone="info">{esLaptop ? "PCB PORTÁTIL" : "PCB ATX"}</Badge>}
               />
-              <DataRow label="Proveedor BIOS" value={hw.bios_fabricante || hw.mb_fabricante || "N/D"} />
-              <DataRow label="BIOS / Firmware" value={`v${hw.bios_version || "N/D"} [${hw.bios_fecha || "N/D"}]`} />
-              <DataRow label="Refrigeración inferida" value={refrig} />
-              <DataRow label="Procesador principal" value={hw.nombre_cpu || "N/D"} />
-              <DataRow label="Gráficos primarios" value={hw.gpu_principal || "Detectando…"} />
+              <DataRow label={t("telemetry.biosVendor")} value={hw.bios_fabricante || hw.mb_fabricante || "N/D"} />
+              <DataRow label={t("telemetry.biosFirmware")} value={`v${hw.bios_version || "N/D"} [${hw.bios_fecha || "N/D"}]`} />
+              <DataRow label={t("telemetry.cooling")} value={refrig} />
+              <DataRow label={t("telemetry.cpuMain")} value={hw.nombre_cpu || "N/D"} />
+              <DataRow label={t("telemetry.gpuMain")} value={hw.gpu_principal || t("common.loading")} />
               <DataRow
-                label="Memoria RAM"
+                label={t("telemetry.ramMain")}
                 value={`${hw.ram_total_mb || "?"} (${hw.ram_tipo || "DDR"}${hw.ram_velocidad_mhz || hw.ram_velocidad ? ` ${hw.ram_velocidad_mhz || hw.ram_velocidad} MHz` : ""})`}
               />
               {licInfo.mostrar && (
@@ -265,16 +267,16 @@ export function GeneralView({
         <div className="col-span-5 space-y-4 min-w-0">
           <Card>
             <SectionHeading
-              title="Observaciones didácticas en vivo"
+              title={t("telemetry.liveObs")}
               badge={<Badge tone={score >= 80 ? "ok" : score >= 55 ? "warn" : "err"}>{score}%</Badge>}
             />
-            <MeterBar label="Índice de salud del sistema" pct={score} rightText={`${score}/100`} warn={101} err={101} />
+            <MeterBar label={t("header.healthScore")} pct={score} rightText={`${score}/100`} warn={101} err={101} />
 
             <div className="mt-4 space-y-2 max-h-[250px] overflow-y-auto pr-1">
               {evidencias.length === 0 ? (
                 <div className="flex items-center gap-2.5 p-3 rounded-lg bg-[var(--ok-soft)] border border-[var(--ok)]/30 text-[12px] text-[var(--ok)]">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  Todos los subsistemas monitoreados operan dentro de parámetros normales.
+                  {t("telemetry.allNominal")}
                 </div>
               ) : (
                 [...evidencias]
@@ -335,10 +337,10 @@ export function GeneralView({
 
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Button variant="primary" size="md" onClick={onRunExpress}>
-                <Zap className="w-3.5 h-3.5" /> Auto-Diagnóstico Express
+                <Zap className="w-3.5 h-3.5" /> {t("telemetry.expressDiagBtn")}
               </Button>
               <Button variant="surface" size="md" onClick={() => onNavigate("Inicio & Respaldo")}>
-                <Power className="w-3.5 h-3.5" /> Arranque y Respaldo
+                <Power className="w-3.5 h-3.5" /> {t("nav.startupRestore")}
               </Button>
             </div>
           </Card>
@@ -350,13 +352,17 @@ export function GeneralView({
         {mostrarBateria && (
           <Card className="col-span-5">
             <SectionHeading
-              title="Desgaste Real de Batería"
-              subtitle={batD.conectada ? `Conectada · ${batD.carga_pct ?? "?"}% carga` : `En batería · ${batD.carga_pct ?? "?"}% carga`}
+              title={t("battery.title")}
+              subtitle={
+                batD.conectada
+                  ? t("battery.connected", { pct: batD.carga_pct ?? "?" })
+                  : t("battery.onBattery", { pct: batD.carga_pct ?? "?" })
+              }
               badge={<Badge tone={batStatus.tone}>{batStatus.label}</Badge>}
             />
             {batHealth != null ? (
               <MeterBar
-                label="Salud de celdas vs diseño original"
+                label={t("battery.healthMeter")}
                 pct={Math.min(100, Math.max(0, batHealth))}
                 rightText={`${batHealth.toFixed(1)}%`}
                 warn={101}
@@ -364,24 +370,24 @@ export function GeneralView({
               />
             ) : (
               <div className="text-[12px] text-[var(--text-dim)] mb-2">
-                Capacidad de diseño aún no reportada por el firmware ACPI.
+                {t("battery.noRead")}
               </div>
             )}
             <div className="grid grid-cols-3 gap-2 mt-3">
               <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-                <div className="text-[10.5px] text-[var(--text-dim)]">Diseño (fábrica)</div>
+                <div className="text-[10.5px] text-[var(--text-dim)]">{t("battery.designCap")}</div>
                 <div className="text-[13px] font-semibold font-mono-tabular text-[var(--text)]">
                   {batD.design_mwh ? `${Number(batD.design_mwh).toLocaleString()} mWh` : "N/D"}
                 </div>
               </div>
               <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-                <div className="text-[10.5px] text-[var(--text-dim)]">Capacidad actual</div>
+                <div className="text-[10.5px] text-[var(--text-dim)]">{t("battery.fullCap")}</div>
                 <div className="text-[13px] font-semibold font-mono-tabular text-[var(--accent)]">
                   {batD.full_mwh ? `${Number(batD.full_mwh).toLocaleString()} mWh` : "N/D"}
                 </div>
               </div>
               <div className="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-                <div className="text-[10.5px] text-[var(--text-dim)]">Ciclos de carga</div>
+                <div className="text-[10.5px] text-[var(--text-dim)]">{t("battery.cycles")}</div>
                 <div className="text-[13px] font-semibold font-mono-tabular text-[var(--text)]">
                   {batD.ciclos != null ? batD.ciclos : "N/D"}
                 </div>
@@ -396,16 +402,12 @@ export function GeneralView({
 
         <Card className={mostrarBateria ? "col-span-7" : ""}>
           <SectionHeading
-            title="Comparador Antes vs Después del Servicio"
-            subtitle={
-              compAntes
-                ? `Referencia (${beforeCompare?.tiene_antes_manual ? "Punto 'Antes' fijado" : "Escaneo previo"}): ${compAntes.fecha}`
-                : "Fija un punto 'Antes' antes de limpiar, optimizar o cambiar piezas."
-            }
+            title={t("compare.title")}
+            subtitle={compAntes ? `${compAntes.fecha}` : t("compare.hint")}
             right={
               <Button size="xs" variant="primary" disabled={markingBefore} onClick={handleMarkBefore}>
                 <Flag className="w-3.5 h-3.5" />
-                {markingBefore ? "Guardando…" : "Fijar punto 'Antes'"}
+                {markingBefore ? t("compare.saving") : t("compare.markBefore")}
               </Button>
             }
           />
@@ -417,7 +419,7 @@ export function GeneralView({
           <div className="grid grid-cols-4 gap-2.5">
             {[
               {
-                label: "Score de Salud",
+                label: t("compare.healthScore"),
                 before: compAntes?.health_score != null ? `${compAntes.health_score}` : "—",
                 after: `${compActual?.health_score ?? score}`,
                 delta: compDeltas.health_score,
@@ -425,7 +427,7 @@ export function GeneralView({
                 goodPositive: true,
               },
               {
-                label: "Espacio libre C:",
+                label: t("compare.freeSpaceC"),
                 before: compAntes?.c_libre_gb != null ? `${compAntes.c_libre_gb} GB` : "—",
                 after: compActual?.c_libre_gb != null ? `${compActual.c_libre_gb} GB` : "—",
                 delta: compDeltas.c_libre_gb,
@@ -433,7 +435,7 @@ export function GeneralView({
                 goodPositive: true,
               },
               {
-                label: "Apps en inicio",
+                label: t("compare.startupApps"),
                 before: compAntes?.startup_habilitadas != null ? `${compAntes.startup_habilitadas}` : "—",
                 after: `${compActual?.startup_habilitadas ?? 0}`,
                 delta: compDeltas.startup_habilitadas,
@@ -441,7 +443,7 @@ export function GeneralView({
                 goodPositive: false,
               },
               {
-                label: "Errores crít. 14d",
+                label: t("compare.criticalErrors14d"),
                 before: compAntes?.errores_14d != null ? `${compAntes.errores_14d}` : "—",
                 after: `${compActual?.errores_14d ?? 0}`,
                 delta: compDeltas.errores_14d,
@@ -463,7 +465,7 @@ export function GeneralView({
                   </div>
                   <div className="mt-1.5">
                     <Badge tone={tone}>
-                      {hasDelta ? `${numDelta > 0 ? "+" : ""}${numDelta}${m.unit}` : "Sin cambio"}
+                      {hasDelta ? `${numDelta > 0 ? "+" : ""}${numDelta}${m.unit}` : t("compare.noChange")}
                     </Badge>
                   </div>
                 </div>

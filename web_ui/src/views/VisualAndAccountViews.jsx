@@ -33,6 +33,7 @@ import {
   Maximize2,
 } from "lucide-react";
 import { callApi } from "../lib/bridge";
+import { useI18n } from "../i18n/context";
 import { Badge, Button, Card, DataRow, Modal, SectionHeading, SkeletonPanel } from "../components/Primitives";
 import {
   CosmeticThumbnail,
@@ -828,6 +829,7 @@ export function HardwareMap2DView({ hwState, highlightCategory = "", onOpenTwin3
 // ── 2. GEMELO DIGITAL 3D STUDIO (VENTANA NATIVA TOP-LEVEL + QR MÓVIL) ────────
 
 export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
+  const { t } = useI18n();
   const hw = hwState?.hw || {};
   const score = hwState?.health_score ?? 100;
   const [info, setInfo] = useState(null);
@@ -892,17 +894,17 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
     <div className="space-y-4">
       <Card>
         <SectionHeading
-          title="Gemelo Digital 3D Interactivo (WebGL 60 FPS)"
-          subtitle="Inspección espacial de hardware con telemetría en vivo, ventana nativa aislada y escaneo QR móvil."
-          badge={info?.ticket_id ? <Badge tone="info">{info.ticket_id}</Badge> : <Badge tone="warn">Preparando…</Badge>}
+          title={t("twin.title")}
+          subtitle={t("twin.subtitle")}
+          badge={info?.ticket_id ? <Badge tone="info">{info.ticket_id}</Badge> : <Badge tone="warn">{t("common.loading")}</Badge>}
           right={
             <div className="flex items-center gap-2">
               <Button size="xs" variant="surface" onClick={() => loadTwin(info?.ticket_id || ticketId)}>
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Actualizar
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> {t("common.refresh")}
               </Button>
               {info?.ticket_id && (
                 <Button size="xs" variant="surface" onClick={rotateToken}>
-                  <KeyRound className="w-3.5 h-3.5" /> Rotar 72 h
+                  <KeyRound className="w-3.5 h-3.5" /> {t("twin.rotate72h")}
                 </Button>
               )}
             </div>
@@ -982,13 +984,13 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <Button variant="primary" size="lg" onClick={openNativeWindow} disabled={launching}>
                   <Box className="w-4 h-4" />
-                  {launching ? "Abriendo ventana 3D…" : "Abrir Visor 3D en Ventana Nativa"}
+                  {launching ? t("twin.launching") : t("twin.openNative")}
                 </Button>
                 <Button variant="accent" size="md" onClick={() => callApi("open_external_url", info.url)}>
-                  <ExternalLink className="w-4 h-4" /> Abrir en navegador
+                  <ExternalLink className="w-4 h-4" /> {t("twin.openBrowser")}
                 </Button>
                 <Button variant="surface" size="md" onClick={copyLink}>
-                  <Copy className="w-4 h-4" /> Copiar enlace
+                  <Copy className="w-4 h-4" /> {t("twin.copyLink")}
                 </Button>
               </div>
             </div>
@@ -997,7 +999,7 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
             <div className="col-span-4 p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex flex-col items-center justify-between text-center gap-3">
               <div className="w-full flex items-center justify-between">
                 <span className="text-[12px] font-semibold text-[var(--text)] flex items-center gap-1.5">
-                  <QrCode className="w-4 h-4 text-[var(--accent)]" /> Acceso Móvil QR
+                  <QrCode className="w-4 h-4 text-[var(--accent)]" /> {t("twin.qrTitle")}
                 </span>
                 <Badge tone="ok">HTTPS</Badge>
               </div>
@@ -1017,7 +1019,7 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
                 </div>
               ) : (
                 <div className="w-[170px] h-[170px] rounded-xl bg-[var(--card)] border border-[var(--border)] flex items-center justify-center text-[11px] text-[var(--text-dim)]">
-                  QR no disponible
+                  {t("twin.qrUnavailable")}
                 </div>
               )}
 
@@ -1026,7 +1028,7 @@ export function DigitalTwin3DView({ ticketId = "", hwState, pushToast }) {
                   {info.ticket_id}
                 </div>
                 <p className="text-[11px] text-[var(--text-dim)] leading-snug">
-                  Escanea con tu teléfono para rotar el Gemelo Digital 3D sin instalar apps adicionales.
+                  {t("twin.qrSubtitle")}
                 </p>
               </div>
             </div>

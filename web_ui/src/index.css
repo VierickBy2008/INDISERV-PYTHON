@@ -25,7 +25,7 @@
   --violet-soft: rgba(167, 139, 250, 0.14);
   --radius-card: 10px;
   --radius-btn: 7px;
-  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", "Yu Gothic UI", "Malgun Gothic", "Nirmala UI", "Noto Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", monospace;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }

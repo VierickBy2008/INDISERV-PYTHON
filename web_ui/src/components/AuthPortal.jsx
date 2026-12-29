@@ -17,6 +17,8 @@ import {
 import { callApi, subscribeEvent } from "../lib/bridge";
 import { onTitlebarDoubleClick, onTitlebarMouseDown, WindowResizeHandles } from "../lib/windowChrome";
 import { Badge, Button, OrbitalLoader } from "./Primitives";
+import { useI18n } from "../i18n/context";
+import LanguageSelector from "../i18n/LanguageSelector";
 
 function GoogleIcon() {
   return (
@@ -44,6 +46,7 @@ export default function AuthPortal({
   onOpenLegal,
   pushToast,
 }) {
+  const { t } = useI18n();
   const [mode, setMode] = useState("login"); // login | register | recover | otp
   const [dni, setDni] = useState("");
   const [nickname, setNickname] = useState("");
@@ -260,24 +263,25 @@ export default function AuthPortal({
           <Badge tone="info" className="ml-1">{themeMeta.display_name}</Badge>
         </div>
         <div className="flex items-center gap-1 no-drag">
+          <LanguageSelector compact />
           <button
             onClick={() => callApi("window_minimize")}
             className="w-8 h-7 rounded hover:bg-white/10 flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-            title="Minimizar"
+            title={t("header.minimize")}
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => callApi("window_toggle_maximize")}
             className="w-8 h-7 rounded hover:bg-white/10 flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-            title="Maximizar"
+            title={t("header.maximize")}
           >
             <Square className="w-3 h-3" />
           </button>
           <button
             onClick={() => callApi("window_close")}
             className="w-8 h-7 rounded hover:bg-red-500/80 flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-            title="Cerrar"
+            title={t("header.closeWindow")}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -297,7 +301,7 @@ export default function AuthPortal({
           >
             <OrbitalLoader size={74} />
             <h2 className="text-[16px] font-semibold text-[var(--text)] mt-4">
-              Verificando sesión segura (15 min)
+              {t("auth.verifyingSession")}
             </h2>
             <p className="text-[12px] text-[var(--text-sec)] mt-1">
               Validando token y huella de dispositivo en Supabase…
@@ -399,7 +403,7 @@ export default function AuthPortal({
                       ) : (
                         <Play className="w-3.5 h-3.5" />
                       )}
-                      Ingresar a Consola de Operaciones
+                      {t("auth.loginBtn")}
                     </Button>
 
                     <div className="flex items-center gap-3 py-1">
@@ -421,10 +425,10 @@ export default function AuthPortal({
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         <Button type="button" variant="surface" size="md" onClick={() => handleOAuth("google")} disabled={busy}>
-                          <GoogleIcon /> Google
+                          <GoogleIcon /> {t("auth.googleBtn")}
                         </Button>
                         <Button type="button" variant="surface" size="md" onClick={() => handleOAuth("github")} disabled={busy}>
-                          <GitHubIcon /> GitHub
+                          <GitHubIcon /> {t("auth.githubBtn")}
                         </Button>
                       </div>
                     )}
@@ -435,14 +439,14 @@ export default function AuthPortal({
                         onClick={() => { setError(""); setMode("register"); }}
                         className="text-[var(--accent)] hover:underline cursor-pointer"
                       >
-                        Crear nueva cuenta
+                        {t("auth.registerTab")}
                       </button>
                       <button
                         type="button"
                         onClick={() => { setError(""); setMode("recover"); }}
                         className="text-[var(--text-sec)] hover:text-[var(--text)] inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <KeyRound className="w-3 h-3" /> ¿Olvidaste tu clave?
+                        <KeyRound className="w-3 h-3" /> {t("auth.recoverTab")}
                       </button>
                     </div>
                   </form>

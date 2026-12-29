@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
+import { useI18n } from "../i18n/context";
 
 // Paleta Ctrl+K instantánea (sin animación de entrada para máxima velocidad estilo Raycast)
 export default function CommandPalette({ open, onClose, commands = [] }) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef(null);
@@ -69,7 +71,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar vista, diagnóstico, BIOS, tickets o tienda…"
+            placeholder={t("palette.placeholder")}
             className="flex-1 bg-transparent text-[13.5px] text-[var(--text)] placeholder:text-[var(--text-dim)] focus:outline-none"
           />
           <kbd className="px-1.5 py-0.5 text-[10px] font-mono-tabular rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--text-dim)]">
@@ -80,7 +82,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
         <div className="max-h-[380px] overflow-y-auto p-2">
           {filtered.length === 0 ? (
             <div className="py-10 text-center text-[12.5px] text-[var(--text-dim)]">
-              Sin comandos coincidentes. Prueba con "CPU", "BIOS", "Stress", "Tickets" o "Tienda".
+              {t("palette.empty")}
             </div>
           ) : (
             filtered.map((item, idx) => {
@@ -124,8 +126,8 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
         </div>
 
         <div className="px-4 py-2 border-t border-[var(--border)] bg-[var(--surface)] flex items-center justify-between text-[11px] font-mono-tabular text-[var(--text-dim)]">
-          <span>↑/↓ Navegar · Enter Ejecutar · Esc Cerrar</span>
-          <span>Ctrl+1..7 Telemetría</span>
+          <span>{t("palette.footerNav")}</span>
+          <span>{t("palette.footerQuick")}</span>
         </div>
       </div>
     </div>

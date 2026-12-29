@@ -651,6 +651,47 @@ class TestWebViewBridgeSecurityAndContract(unittest.TestCase):
         self.assertTrue(any("Batería" in r.get("componente", "") for r in generar_recomendaciones_upgrade(hw_lap)))
         self.assertGreater(calcular_health_score(hw_desk), calcular_health_score(hw_lap))
 
+    def test_i18n_25_locales_parity_and_language_persistence(self):
+        import json
+        import re
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from core.updater import APP_VERSION
+
+        self.assertEqual(APP_VERSION, "2.3.0")
+        locales_dir = Path(__file__).resolve().parent.parent / "web_ui" / "src" / "i18n" / "locales"
+        files = sorted(locales_dir.glob("*.json"))
+        self.assertEqual(len(files), 25, f"Se esperaban 25 diccionarios, hay {len(files)}")
+
+        es_dict = json.loads((locales_dir / "es.json").read_text(encoding="utf-8"))
+        es_keys = set(es_dict.keys())
+        ph_re = re.compile(r"\{([a-zA-Z0-9_]+)\}")
+        for f in files:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            self.assertEqual(set(d.keys()), es_keys, f"Claves desalineadas en {f.name}")
+            for k, v in d.items():
+                self.assertTrue(isinstance(v, str) and v.strip(), f"Valor vacío en {f.name}:{k}")
+                self.assertEqual(sorted(ph_re.findall(v)), sorted(ph_re.findall(es_dict[k])), f"Placeholders distintos en {f.name}:{k}")
+
+        with tempfile.TemporaryDirectory() as td:
+            p_prefs = Path(td) / "ui_prefs.json"
+            with mock.patch.object(IndiServBridge, "_ruta_ui_prefs", staticmethod(lambda: p_prefs)):
+                b = IndiServBridge()
+                try:
+                    bad = b.set_language("xx-invalid")
+                    self.assertFalse(bad["ok"])
+                    ok_ja = b.set_language("ja")
+                    self.assertTrue(ok_ja["ok"])
+                    self.assertEqual(ok_ja["language"], "ja")
+                    ok_ar = b.set_language("ar")
+                    self.assertTrue(ok_ar["ok"])
+                    boot = b.get_app_boot()
+                    self.assertEqual(boot["language"], "ar")
+                    self.assertEqual(boot["app_version"], "2.3.0")
+                finally:
+                    b._live_stop.set()
+
 
 if __name__ == "__main__":
     unittest.main()

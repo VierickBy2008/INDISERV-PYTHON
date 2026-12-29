@@ -30,7 +30,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-APP_VERSION: str = "2.2.0"
+APP_VERSION: str = "2.3.0"
 GITHUB_REPO: str = "VierickBy2008/INDISERV-PYTHON"
 MANIFEST_URL: str = f"https://github.com/{GITHUB_REPO}/releases/latest/download/release-manifest.json"
 MAX_DOWNLOAD_BYTES: int = 250 * 1024 * 1024  # 250 MB
